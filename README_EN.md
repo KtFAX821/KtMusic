@@ -22,6 +22,7 @@ A modern Android music player built with Jetpack Compose, featuring dynamic ambi
 - **GitHub Releases Update Check**: Silently checks for new releases on launch and prompts with release notes and a direct APK link when an update is available.
 - **Persistent Playback Metrics & Diagnostics**: Tracks playback experience score, buffering/error event history, and built-in network self-checks locally.
 - **Modern UI & Lyrics**: Jetpack Compose Material 3 interface with syllable-level lyrics and customizable lyric effects.
+- **Smart Radio**: Endless personalized playback right from the Home screen, combining pluggable radio recall with local lightweight reranking (150-track dedup window, skip/completion/like implicit feedback, artist anti-clustering) and background prefetching for instant start and live cover preview.
 
 ## Download & Updates
 
