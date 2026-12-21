@@ -1,0 +1,123 @@
+{
+ "code": 0,
+ "songlist": [
+  {
+   "Franking_value": "1",
+   "cur_count": "1",
+   "data": {
+    "albumdesc": "",
+    "albumid": 106662138,
+    "albummid": "0003KWkW3hRJlz",
+    "albumname": "管他的公路尽头",
+    "alertid": 21,
+    "belongCD": 1,
+    "cdIdx": 0,
+    "icons": 76726140,
+    "interval": 231,
+    "isonly": 0,
+    "label": "0",
+    "msgid": 14,
+    "pay": {
+     "payalbum": 0,
+     "payalbumprice": 0,
+     "paydownload": 1,
+     "payinfo": 1,
+     "payplay": 0,
+     "paytrackmouth": 1,
+     "paytrackprice": 200,
+     "timefree": 0
+    },
+    "preview": {
+     "trybegin": 63151,
+     "tryend": 96898,
+     "trysize": 0
+    },
+    "rate": 23,
+    "singer": [
+     {
+      "id": 161301,
+      "mid": "000IBYF50SRnXP",
+      "name": "王源"
+     }
+    ],
+    "size128": 3702490,
+    "size320": 9255914,
+    "size5_1": 0,
+    "sizeape": 0,
+    "sizeflac": 49163532,
+    "sizeogg": 5032011,
+    "songid": 739834193,
+    "songmid": "002slmrD2ix3rX",
+    "songname": "管他的公路尽头",
+    "songorig": "管他的公路尽头",
+    "songtype": 0,
+    "strMediaMid": "002slmrD2ix3rX",
+    "stream": 1,
+    "switch": 16889603,
+    "type": 0,
+    "vid": ""
+   },
+   "in_count": "1",
+   "old_count": "0"
+  },
+  {
+   "Franking_value": "1",
+   "cur_count": "2",
+   "data": {
+    "albumdesc": "",
+    "albumid": 106286018,
+    "albummid": "003h24VO1pTh6K",
+    "albumname": "Hong Kong (feat. 王菲季候风)",
+    "alertid": 21,
+    "belongCD": 1,
+    "cdIdx": 0,
+    "icons": 76726140,
+    "interval": 216,
+    "isonly": 0,
+    "label": "0",
+    "msgid": 14,
+    "pay": {
+     "payalbum": 0,
+     "payalbumprice": 0,
+     "paydownload": 1,
+     "payinfo": 1,
+     "payplay": 0,
+     "paytrackmouth": 1,
+     "paytrackprice": 200,
+     "timefree": 0
+    },
+    "preview": {
+     "trybegin": 62515,
+     "tryend": 97031,
+     "trysize": 960887
+    },
+    "rate": 23,
+    "singer": [
+     {
+      "id": 32617,
+      "mid": "004YnseG2vQN7h",
+      "name": "The Weeknd"
+     }
+    ],
+    "size128": 3473110,
+    "size320": 8681827,
+    "size5_1": 0,
+    "sizeape": 0,
+    "sizeflac": 25405931,
+    "sizeogg": 4895417,
+    "songid": 738493746,
+    "songmid": "00255MYE3GNkZF",
+    "songname": "Hong Kong (feat. 王菲季候风)",
+    "songorig": "Hong Kong (feat. 王菲季候风)",
+    "songtype": 0,
+    "strMediaMid": "002SUU4E2XpGo6",
+    "stream": 1,
+    "switch": 16888579,
+    "type": 0,
+    "vid": "0112DdlO43fiEB"
+   },
+   "in_count": "8",
+   "old_count": "1"
+  }
+ ]
+}
