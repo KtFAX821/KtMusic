@@ -4,7 +4,7 @@
 
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
-一款基于 **Jetpack Compose + AndroidX Media3 (ExoPlayer)** 构建的 Android 音乐播放器，专注流畅播放体验、弱网稳定性与现代歌词动效。
+一款基于 Jetpack Compose 打造的现代 Android 音乐播放器，支持动态流体背景、逐字歌词效果与可插拔音源架构。
 
 ## 主要特性
 
