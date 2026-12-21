@@ -35,9 +35,8 @@ Download the latest signed APK from [GitHub Releases](https://github.com/KtFAX82
 
 ## Disclaimer
 
-- This project is provided **strictly for personal educational and technical research purposes**. Commercial use, monetization, or any use violating applicable laws is strictly prohibited.
+- The **source code** in this repository is licensed under the [Apache License 2.0](LICENSE) and does not include any audio, lyrics, or third-party service authorizations.
 - This is an independent open-source project and is **not affiliated with, endorsed by, or officially connected to** any music streaming platform or its parent company.
 - This project does not host, store, or distribute any copyrighted audio or lyric files. All rights to media content belong to their respective copyright holders.
-- Please respect artists and copyright holders and support official licensed music services. If you download or test this software, please remove it within 24 hours.
+- Do not use third-party copyrighted content or unauthorized service interfaces for commercial, monetized, or unlawful purposes. Please support official licensed music services.
 - If any rights holder believes this repository raises copyright or compliance concerns, please open an issue on GitHub and the maintainer will promptly address or remove the relevant content.
-
