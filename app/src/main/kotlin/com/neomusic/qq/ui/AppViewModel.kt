@@ -936,6 +936,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         return value
     }
     fun toggleLiked(song: Song) {
+        SmartRadio.onUserLiked(song)
         val cred = credential ?: run {
             playbackError = "请先登录 QQ 音乐。"
             return
@@ -1108,10 +1109,20 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     // MARK: 播放
 
-    fun play(songs: List<Song>, startIndex: Int) {        if (songs.isEmpty()) return
+    fun play(songs: List<Song>, startIndex: Int) {
+        SmartRadio.onExternalPlay()
+        if (songs.isEmpty()) return
         queue = songs
         currentIndex = startIndex.coerceIn(0, songs.lastIndex)
         resolveAndPlay()
+    }
+
+    fun appendRadioQueue(extra: List<Song>) {
+        if (extra.isEmpty()) return
+        val updated = ArrayList<Song>(queue.size + extra.size)
+        updated.addAll(queue)
+        updated.addAll(extra)
+        queue = updated
     }
 
     fun playLocal(tracks: List<LocalTrack>, startIndex: Int) {
@@ -1174,6 +1185,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun next() {
+        SmartRadio.onUserSkip(this)
         autoSkipCount = 0
         if (queue.isEmpty()) return
         currentIndex = (currentIndex + 1) % queue.size
@@ -1266,6 +1278,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         nowPlaying = song
         lyric = null
         qrcLines = emptyList()
+        SmartRadio.onTrackChanged(this)
         loadAmbientPalette(song.artwork)
         playbackError = null
         viewModelScope.launch {

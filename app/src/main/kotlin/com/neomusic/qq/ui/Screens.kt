@@ -133,6 +133,17 @@ fun HomeScreen(
                         onClick = { if (feed.isNotEmpty()) viewModel.play(feed, 0) },
                     )
                 }
+                item {
+                    SmartRadio.prefetchIfNeeded(viewModel)
+                    val radioArtwork = SmartRadio.getPreviewArtwork() ?: viewModel.likedCoverArtwork
+                    FeatureCard(
+                        eyebrow = "无限连播",
+                        title = "个性电台",
+                        subtitle = if (viewModel.credential != null) "根据喜好持续为你推荐" else "智能混排，点击开启连播",
+                        artwork = radioArtwork,
+                        onClick = { SmartRadio.startRadio(viewModel) },
+                    )
+                }
                 if (hotChart != null) {
                     item {
                         FeatureCard(

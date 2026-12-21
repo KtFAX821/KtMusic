@@ -13,8 +13,8 @@ android {
         applicationId = "com.neomusic.qq"
         minSdk = 26
         targetSdk = 35
-        versionCode = 121
-        versionName = "3.4.2"
+        versionCode = 213
+        versionName = "4.3.4"
     }
 
     buildFeatures {

@@ -18,6 +18,25 @@ object MusicSourceConfig {
     @Volatile
     var rpcEndpointUrl: String = ""
 
+    /** 个性电台 RPC 模块名（可选，留空时仅使用本地候选池与重排引擎）。 */
+    @Volatile
+    var radioRpcModule: String = ""
+
+    /** 个性电台 RPC 方法名（可选）。 */
+    @Volatile
+    var radioRpcMethod: String = ""
+
+    /** 个性电台频道 ID（默认 99）。 */
+    @Volatile
+    var radioDefaultId: Int = 99
+
+    /**
+     * 可选的自定义电台召回回调：输入登录态与是否首次播放，返回候选歌曲列表。
+     * 未配置时将回退到 rpcEndpointUrl（若已注入）或本地推荐/收藏候选池。
+     */
+    @Volatile
+    var radioTrackFetcher: ((credential: QQCredential?, firstPlay: Boolean) -> List<Song>)? = null
+
     /** 封面/头像静态资源根地址，默认留空。 */
     @Volatile
     var artworkBaseUrl: String = ""
@@ -44,7 +63,7 @@ object MusicSourceConfig {
 
     /** HTTP 请求 User-Agent，默认使用 KtMusic 自身标识。 */
     @Volatile
-    var userAgent: String = "KtMusic/4.3 (Android)"
+    var userAgent: String = "KtMusic/4.3.4 (Android)"
 
     /** 音频流备用 CDN 主机候选列表，默认为空（由外部配置注入）。 */
     @Volatile
