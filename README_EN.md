@@ -4,7 +4,7 @@
 
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
-An Android music player built with **Jetpack Compose + AndroidX Media3 (ExoPlayer)**, focused on smooth playback, weak-network resilience, and modern lyric effects.
+A modern Android music player built with Jetpack Compose, featuring dynamic ambient backgrounds, rich lyric effects, and pluggable music sources.
 
 ## Features
 
