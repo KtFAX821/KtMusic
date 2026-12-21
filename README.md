@@ -6,6 +6,14 @@
 
 一款基于 Jetpack Compose 打造的现代 Android 音乐播放器，支持动态流体背景、逐字歌词效果与可插拔音源架构。
 
+## 界面预览
+
+<p align="center">
+  <img src="docs/screenshots/11661.jpg" width="30%" alt="首页" />
+  <img src="docs/screenshots/11662.jpg" width="30%" alt="播放页" />
+  <img src="docs/screenshots/11663.jpg" width="30%" alt="歌词页" />
+</p>
+
 ## 主要特性
 
 - **高稳定性音频播放链路**：基于 Media3 1.5.0 与统一 OkHttp 4.12.0 连接栈，支持 HTTP/2、纯 IP HTTPDNS、多 CDN 测速竞速与故障冷却。
