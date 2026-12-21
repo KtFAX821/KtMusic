@@ -19,7 +19,7 @@ object QrcDes {
         val plain = decryptBytes(hex)
         val out = ByteArrayOutputStream()
         InflaterInputStream(plain.inputStream()).use { it.copyTo(out) }
-        return out.toByteArray().decodeToString().removePrefix("﻿")
+        return out.toByteArray().decodeToString().removePrefix("\uFEFF")
     }
 
     /** 仅执行解码阶段（返回待解压字节流）；未配置外部插件时抛出异常由调用方优雅回退。 */

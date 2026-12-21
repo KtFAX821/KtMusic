@@ -446,7 +446,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val parsed = QQCredential.fromCookie(rawCookie)
         if (parsed == null) {
             accountError = QQCredential.missingFields(rawCookie)
-                ?: "Cookie 里没有找到 uin 或 qm_keyst / qqmusic_key，请确认已在 y.qq.com 登录。"
+                ?: "Cookie 里没有找到 uin 或 qm_keyst / qqmusic_key，请确认已完成网页登录。"
             return
         }
         completeLogin(parsed)
@@ -923,9 +923,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             artistRequest = mid to name
             return
         }
-        // 已核实：公开接口拿不到「名字 → singermid」的映射
-        //   · c.y.qq.com/soso/fcgi-bin/client_search_cp?t=1  → 194 字节，无 singerMid
-        //   · u.y.qq.com musicu DoSearchForQQMusicDesktop    → 88 字节，code 500001
+        // 已核实：公开搜索聚合结果拿不到可用的「名字 → singermid」映射，
+        // 返回项不含 singerMid，因此这里不再发那次注定失败的请求。
         // 所以这里不再发那次注定失败的请求。列表行请走 openArtistOf(song)：
         // 用单曲详情 fcg_play_single_song 里的 singer[].mid（实测可取到）。
         android.util.Log.w("ArtistNav", "no artist mid for $name; use openArtistOf(song)")

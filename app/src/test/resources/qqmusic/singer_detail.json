@@ -1,132 +1,133 @@
 {
- "getSingerInfo": {
-  "Farea": "0",
-  "Fattribute_4": "0",
-  "Fcompany_id": "2317",
-  "Fgenre": "0",
-  "Fother_name": "Jay Chou",
-  "Fsinger_id": "4558",
-  "Fsinger_mid": "0025NhlN2yWrP4",
-  "Fsinger_name": "周杰伦"
- },
- "singerBrief": "周杰伦，英文名字JayChou，七九年出生的他早在念淡江中学音乐科时上“超级新人王”，就被主持人吴宗宪相中而签约。十八岁那年就交出不少亮眼的作品，包括吴宗宪的《",
- "getSongInfo": [
-  {
-   "albumdesc": "",
-   "albumid": 7876962,
-   "albummid": "002gBTVk4JEE2T",
-   "albumname": "说好不哭（with 五月天阿信）",
-   "alertid": 41,
-   "belongCD": 1,
-   "cdIdx": 0,
-   "extra": {
-    "Fis_only": "1",
-    "Flisten_count1": "353193603",
-    "Fupload_time": "2019-09-10 14:17:17",
-    "isNew": false
-   },
-   "interval": 222,
-   "isonly": 0,
-   "label": "0",
-   "msgid": 13,
-   "pay": {
-    "payalbum": 1,
-    "payalbumprice": 300,
-    "paydownload": 1,
-    "payinfo": 1,
-    "payplay": 1,
-    "paytrackmouth": 1,
-    "paytrackprice": 400,
-    "timefree": 0
-   },
-   "preview": {
-    "trybegin": 75542,
-    "tryend": 99598,
-    "trysize": 960887
-   },
-   "rate": 23,
-   "singer": [
-    {
-     "id": 4558,
-     "mid": "0025NhlN2yWrP4",
-     "name": "周杰伦"
-    }
-   ],
-   "size128": 3558752,
-   "size320": 8896509,
-   "size5_1": 0,
-   "sizeape": 0,
-   "sizeflac": 43879570,
-   "sizeogg": 4779195,
-   "songid": 237773700,
-   "songmid": "001qvvgF38HVc4",
-   "songname": "说好不哭 (with 五月天阿信)",
-   "songorig": "说好不哭 (with 五月天阿信)",
-   "songtype": 0,
-   "strMediaMid": "000XyvDi3asi7v",
-   "stream": 13,
-   "switch": 104193,
-   "type": 0,
-   "vid": "t0032kwa29w"
+  "_fixture": "SYNTHETIC_TEST_DATA_NOT_A_CAPTURED_RESPONSE",
+  "getSingerInfo": {
+    "Farea": "0",
+    "Fattribute_4": "0",
+    "Fcompany_id": "SYNTHETIC_LABEL",
+    "Fgenre": "0",
+    "Fother_name": "Aurora Test Ensemble",
+    "Fsinger_id": "920000101",
+    "Fsinger_mid": "SYN_ARTIST_0001",
+    "Fsinger_name": "晨雾信号塔"
   },
-  {
-   "albumdesc": "",
-   "albumid": 8220,
-   "albummid": "000MkMni19ClKG",
-   "albumname": "叶惠美",
-   "alertid": 41,
-   "belongCD": 3,
-   "cdIdx": 0,
-   "extra": {
-    "Fis_only": "1",
-    "Flisten_count1": "152277949",
-    "Fupload_time": "2005-10-24 11:11:35",
-    "isNew": false
-   },
-   "interval": 269,
-   "isonly": 0,
-   "label": "0",
-   "msgid": 13,
-   "pay": {
-    "payalbum": 0,
-    "payalbumprice": 0,
-    "paydownload": 1,
-    "payinfo": 1,
-    "payplay": 1,
-    "paytrackmouth": 1,
-    "paytrackprice": 200,
-    "timefree": 0
-   },
-   "preview": {
-    "trybegin": 84346,
-    "tryend": 142843,
-    "trysize": 960887
-   },
-   "rate": 23,
-   "singer": [
+  "singerBrief": "纯虚构样例：晨雾信号塔是一支只存在于单元测试里的乐队。此处所有名称、编号、简介和歌曲均为编造，不对应任何真实艺人或作品。",
+  "getSongInfo": [
     {
-     "id": 4558,
-     "mid": "0025NhlN2yWrP4",
-     "name": "周杰伦"
+      "albumdesc": "虚构专辑说明",
+      "albumid": 910000101,
+      "albummid": "SYN_ALBUM_0001",
+      "albumname": "纸上航海日志",
+      "alertid": 0,
+      "belongCD": 1,
+      "cdIdx": 0,
+      "extra": {
+        "Fis_only": "1",
+        "Flisten_count1": "12345",
+        "Fupload_time": "2030-01-01 00:00:00",
+        "isNew": false
+      },
+      "interval": 214,
+      "isonly": 1,
+      "label": "0",
+      "msgid": 0,
+      "pay": {
+        "payalbum": 0,
+        "payalbumprice": 0,
+        "paydownload": 0,
+        "payinfo": 0,
+        "payplay": 0,
+        "paytrackmouth": 0,
+        "paytrackprice": 0,
+        "timefree": 0
+      },
+      "preview": {
+        "trybegin": 30000,
+        "tryend": 60000,
+        "trysize": 0
+      },
+      "rate": 0,
+      "singer": [
+        {
+          "id": 920000101,
+          "mid": "SYN_ARTIST_0001",
+          "name": "晨雾信号塔"
+        }
+      ],
+      "size128": 1000001,
+      "size320": 2000001,
+      "size5_1": 0,
+      "sizeape": 0,
+      "sizeflac": 3000001,
+      "sizeogg": 0,
+      "songid": 930000101,
+      "songmid": "SYN_TRACK_0001",
+      "songname": "纸折的星港",
+      "songorig": "纸折的星港",
+      "songtype": 0,
+      "strMediaMid": "SYN_MEDIA_0001",
+      "stream": 1,
+      "switch": 0,
+      "type": 0,
+      "vid": ""
+    },
+    {
+      "albumdesc": "虚构专辑说明",
+      "albumid": 910000103,
+      "albummid": "SYN_ALBUM_0003",
+      "albumname": "寄往虚构镇的明信片",
+      "alertid": 0,
+      "belongCD": 1,
+      "cdIdx": 0,
+      "extra": {
+        "Fis_only": "1",
+        "Flisten_count1": "12345",
+        "Fupload_time": "2030-01-01 00:00:00",
+        "isNew": false
+      },
+      "interval": 187,
+      "isonly": 1,
+      "label": "0",
+      "msgid": 0,
+      "pay": {
+        "payalbum": 0,
+        "payalbumprice": 0,
+        "paydownload": 0,
+        "payinfo": 0,
+        "payplay": 0,
+        "paytrackmouth": 0,
+        "paytrackprice": 0,
+        "timefree": 0
+      },
+      "preview": {
+        "trybegin": 30000,
+        "tryend": 60000,
+        "trysize": 0
+      },
+      "rate": 0,
+      "singer": [
+        {
+          "id": 920000101,
+          "mid": "SYN_ARTIST_0001",
+          "name": "晨雾信号塔"
+        }
+      ],
+      "size128": 1000003,
+      "size320": 2000003,
+      "size5_1": 0,
+      "sizeape": 0,
+      "sizeflac": 3000003,
+      "sizeogg": 0,
+      "songid": 930000103,
+      "songmid": "SYN_TRACK_0003",
+      "songname": "云朵邮局的早晨",
+      "songorig": "云朵邮局的早晨",
+      "songtype": 0,
+      "strMediaMid": "SYN_MEDIA_0003",
+      "stream": 1,
+      "switch": 0,
+      "type": 0,
+      "vid": ""
     }
-   ],
-   "size128": 4317292,
-   "size320": 10792943,
-   "size5_1": 0,
-   "sizeape": 0,
-   "sizeflac": 55397039,
-   "sizeogg": 5860576,
-   "songid": 97773,
-   "songmid": "0039MnYb0qxYhV",
-   "songname": "晴天",
-   "songorig": "晴天",
-   "songtype": 0,
-   "strMediaMid": "003Qui1q2u1Zho",
-   "stream": 13,
-   "switch": 104193,
-   "type": 0,
-   "vid": "w0026q7f01a"
-  }
- ],
- "total_album": 32
+  ],
+  "total_album": 3
 }

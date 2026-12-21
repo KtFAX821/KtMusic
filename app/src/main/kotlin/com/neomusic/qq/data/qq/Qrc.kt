@@ -13,7 +13,7 @@ data class QrcLine(val startMs: Long, val endMs: Long, val words: List<QrcWord>)
     /**
      * 在 [positionMs] 时刻，这一行应该被高亮到第几个字符。
      *
-     * 整行按「已唱完的词」整段点亮，正在唱的词内部做线性插值。
+     * 整行按「已唱完的词」整段点亮，正在唱的那个词内部再做线性插值。
      */
     fun revealedChars(positionMs: Long): Float {
         if (words.isEmpty()) return 0f
@@ -51,8 +51,7 @@ fun decodeQrcPayload(hex: String): String? {
         return unwrapLyricXml(stripBom(trimmed))
     }
 
-    val clean = trimmed.filter { it != '
-' && it != '' && it != ' ' }
+    val clean = trimmed.filter { it != '\n' && it != '\r' && it != ' ' }
     if (clean.isEmpty() || clean.length % 2 != 0) return null
 
     // 委托外部可插拔解码器（开源版不内置专有密钥）
@@ -62,23 +61,22 @@ fun decodeQrcPayload(hex: String): String? {
     return null
 }
 
-private fun stripBom(text: String): String = text.removePrefix("﻿")
+private fun stripBom(text: String): String = text.removePrefix("\uFEFF")
 
 /**
- * 提取 `<Lyric_1 LyricContent="..."/>` 中的歌词正文并反转义 XML 实体；
+ * 提取 Lyric_1 LyricContent="..." 中的歌词正文并反转义 XML 实体；
  * 若无外层 XML 包装则原样返回。
  */
 private fun unwrapLyricXml(text: String): String {
     val match = Regex("""LyricContent="([^"]*)"""", RegexOption.DOT_MATCHES_ALL).find(text)
         ?: return text
     return match.groupValues[1]
-        .replace("&quot;", """)
+        .replace("&quot;", "\"")
         .replace("&apos;", "'")
         .replace("&lt;", "<")
         .replace("&gt;", ">")
-        .replace("&#10;", "
-")
-        .replace("&#13;", "")
+        .replace("&#10;", "\n")
+        .replace("&#13;", "\r")
         .replace("&amp;", "&")
 }
 
@@ -100,7 +98,7 @@ private fun inflate(src: ByteArray, nowrap: Boolean): String? = runCatching {
 /**
  * 解析逐字歌词正文。
  *
- * 行格式：`[行起始ms,行时长ms]词(词起始ms,词时长ms)...`
+ * 行格式：[行起始ms,行时长ms]词(词起始ms,词时长ms)...
  * 自动识别词时间是相对行首偏移还是绝对毫秒，并跳过元信息标签行。
  */
 fun parseQrc(text: String): List<QrcLine> {
@@ -108,8 +106,7 @@ fun parseQrc(text: String): List<QrcLine> {
     val lineHead = Regex("""^\[(\d+),(\d+)]""")
     val tag = Regex("""\((\d+),(\d+)\)""")
     val lines = ArrayList<QrcLine>()
-    for (raw in text.split('
-')) {
+    for (raw in text.split('\n')) {
         val line = raw.trim()
         if (line.isEmpty() || line.startsWith("[ti:") || line.startsWith("[ar:") ||
             line.startsWith("[al:") || line.startsWith("[by:") || line.startsWith("[offset:")

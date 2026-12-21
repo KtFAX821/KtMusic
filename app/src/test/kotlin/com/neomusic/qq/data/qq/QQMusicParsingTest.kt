@@ -4,21 +4,35 @@ import com.neomusic.qq.data.CoverPalette
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 
 /**
  * 数据层解析的单元测试。
  *
- * 全部用内联的最小 JSON，而不是线上抓包 fixture：fixture 会被接口变动拖坏，
- * 而这里要锁的是解析规则本身（新旧两种歌曲形态、歌单 creator 的三种写法、
- * 凭据规范化、音质前缀映射、QRC 解密与词级时间轴）。
+ * 这里只使用内联最小 JSON 与明确标注为虚构的合成 fixture，锁住解析规则本身：
+ * 新旧歌曲形态、歌单 creator 的三种写法、凭据规范化、音质前缀映射、
+ * 外部 QRC 解码器注入与词级时间轴。样例中的名称、编号、歌词、域名和令牌均为测试编造。
  */
 class QQMusicParsingTest {
+    private val testArtworkBase = "https://images.example.test"
+
+    @Before
+    fun setUp() {
+        MusicSourceConfig.artworkBaseUrl = testArtworkBase
+    }
+
+    @After
+    fun tearDown() {
+        MusicSourceConfig.artworkBaseUrl = ""
+        MusicSourceConfig.qrcDecryptor = null
+    }
 
     private fun obj(text: String): JsonObject =
         Json.parseToJsonElement(text) as JsonObject
@@ -43,7 +57,7 @@ class QQMusicParsingTest {
         assertEquals("alb", song.albumMid)
         assertEquals("Album", song.albumName)
         assertEquals("mm", song.mediaMid)
-        assertEquals("https://y.qq.com/music/photo_new/T002R500x500M000alb.jpg", song.artwork)
+        assertEquals("$testArtworkBase/T002R500x500M000alb.jpg", song.artwork)
     }
 
     @Test
@@ -150,33 +164,30 @@ class QQMusicParsingTest {
 
     // MARK: 逐字歌词（QRC）
 
-    private val qrcKey = byteArrayOf(
-        0x40, 0x5D, 0x22, 0x31, 0x30, 0x30, 0x30, 0x32, 0x32, 0x30,
-        0x36, 0x31, 0x33, 0x35, 0x32, 0x30, 0x31, 0x30, 0x30,
-    )
-
-    private fun encodeQrcPayload(text: String, subtract: Boolean): String {
+    /** 测试专用的原始 deflate 压缩；不涉及任何真实 QRC 密钥或生产加密实现。 */
+    private fun rawDeflate(text: String): ByteArray {
         val raw = text.toByteArray(Charsets.UTF_8)
-        val deflater = java.util.zip.Deflater()
+        val deflater = java.util.zip.Deflater(java.util.zip.Deflater.DEFAULT_COMPRESSION, true)
         deflater.setInput(raw)
         deflater.finish()
-        val buffer = ByteArray(raw.size * 2 + 256)
+        val buffer = ByteArray(raw.size * 2 + 64)
         val size = deflater.deflate(buffer)
         deflater.end()
-        val out = ByteArray(size) { i ->
-            val k = qrcKey[i % qrcKey.size].toInt() and 0xFF
-            val b = buffer[i].toInt() and 0xFF
-            (if (subtract) (b + k) and 0xFF else b xor k).toByte()
-        }
-        return out.joinToString("") { "%02X".format(it) }
+        return buffer.copyOf(size)
     }
 
     @Test
-    fun `qrc payload decodes in both known key encodings`() {
+    fun `qrc payload decodes plaintext and synthetic hex through injected decoder`() {
         val text = "[0,1000](0,500,Hel)(500,500,lo)"
-        assertEquals(text, decodeQrcPayload(encodeQrcPayload(text, subtract = false)))
-        assertEquals(text, decodeQrcPayload(encodeQrcPayload(text, subtract = true)))
-        assertNull("不是十六进制就直接失败", decodeQrcPayload("zzzz"))
+        assertEquals(text, decodeQrcPayload(text))
+        assertEquals(text, decodeQrcPayload("<Lyric_1 LyricContent=\"$text\"/>"))
+        val compressed = rawDeflate(text)
+        val hex = compressed.joinToString("") { "%02X".format(it) }
+        MusicSourceConfig.qrcDecryptor = null
+        assertNull(decodeQrcPayload(hex))
+        MusicSourceConfig.qrcDecryptor = { input -> if (input == hex) compressed else null }
+        assertEquals(text, decodeQrcPayload(hex))
+        assertNull("非十六进制输入直接失败", decodeQrcPayload("zzzz"))
         assertNull("空串直接失败", decodeQrcPayload(""))
     }
 
@@ -214,19 +225,23 @@ class QQMusicParsingTest {
     }
 
     @Test
-    fun `real qrc payload from lyric_download decrypts into word timed lines`() {
+    fun `synthetic qrc xml fixture yields invented word timed lyrics`() {
         val raw = javaClass.classLoader!!
             .getResourceAsStream("qqmusic/qrc_xiang.xml")!!
             .bufferedReader().readText()
-        val cdata = Regex("""<content[^>]*><!\[CDATA\[(.*?)]]></content>""", RegexOption.DOT_MATCHES_ALL)
-            .find(raw)!!.groupValues[1]
+        assertTrue("样例必须明确标注为合成数据", raw.contains("SYNTHETIC_TEST_DATA"))
+        val cdata = raw.substringAfter("<![CDATA[").substringBefore("]]>")
         val payload = decodeQrcPayload(cdata)
-        assertNotNull("3DES + 裸 deflate 应该能解开线上载荷", payload)
-        val lines = parseQrc(payload!!)
-        assertTrue("行数=${lines.size} payloadHead=${payload.take(220).replace("\n", "\\n")}", lines.size > 20)
-        assertTrue("词数应该大于 100，实际 ${lines.sumOf { it.words.size }}", lines.sumOf { it.words.size } > 100)
-        assertTrue("首行不该是空的", lines.first().text.isNotBlank())
-        assertTrue("词时间必须递增", lines.first().words.zipWithNext().all { (a, b) -> a.startMs <= b.startMs })
+        assertNotNull("合成明文歌词样例应可直接解析", payload)
+        val decoded = payload!!
+        val lines = parseQrc(decoded)
+        assertEquals(24, lines.size)
+        assertEquals(144, lines.sumOf { it.words.size })
+        assertEquals("星港第01号纸船慢慢驶向晨雾", lines.first().text)
+        assertEquals("星港第24号纸船慢慢驶向晨雾", lines.last().text)
+        assertTrue("歌词文字均为虚构占位词", decoded.contains("虚构"))
+        assertTrue("行时间应严格递增", lines.map { it.startMs }.zipWithNext().all { (a, b) -> a < b })
+        assertTrue("词时间必须非递减", lines.first().words.zipWithNext().all { (a, b) -> a.startMs <= b.startMs })
     }
 
     // MARK: 封面取色
@@ -268,21 +283,17 @@ class QQMusicParsingTest {
     }
 
     @Test
-    fun `lyricify gaussian kernel is symmetric and normalised`() {
+    fun `lyricify gaussian kernel is paired normalised and monotonic`() {
         val (center, taps) = com.neomusic.qq.data.LyricifyGaussian.kernelTaps()
-        assertEquals("hlsl 里是 77 抽头", 77, taps.size)
-        // 成对采样 + 中心点，总和应归一化到 1。
+        assertEquals("运行时生成 64 组对称采样", 64, taps.size)
+        assertTrue("中心权重应为正", center > 0f)
         val total = center + 2f * taps.sumOf { it.second.toDouble() }.toFloat()
         assertEquals("核必须归一化", 1.0, total.toDouble(), 0.002)
-        // 成对双线性采样的半像素中心：2i + 1.5，最后一抽被压到 153.0。
-        assertEquals(1.5f, taps.first().first, 0.01f)
-        assertEquals(153.0f, taps.last().first, 0.01f)
-        taps.zipWithNext().forEach { (a, b) -> assertTrue("偏移必须单调递增", b.first > a.first) }
-        taps.dropLast(1).forEachIndexed { i, (offset, _) ->
-            // 末尾几个抽头有 ~0.01 的累积漂移（hlsl 表本身如此），容差给到 0.05。
-            assertEquals(2f * i + 1.5f, offset, 0.05f)
-        }
-        taps.zipWithNext().forEach { (a, b) -> assertTrue("权重应单调递减", a.second > b.second) }
+        val offsets = taps.map { it.first }
+        assertTrue("偏移必须为正且严格递增", offsets.all { it > 0f } && offsets.zipWithNext().all { (a, b) -> b > a })
+        assertTrue("成对权重必须严格递减", taps.zipWithNext().all { (a, b) -> a.second > b.second })
+        assertTrue("首个采样偏移位于 1 与 2 之间", offsets.first() in 1.0f..2.0f)
+        assertTrue("末组偏移位于 126.5 与 128 之间", offsets.last() in 126.5f..128.0f)
     }
 
     @Test
@@ -301,16 +312,20 @@ class QQMusicParsingTest {
     }
 
     @Test
-    fun `pinch phase and easing follow the shader`() {
-        // phase = acos(sin(t*pi/5))/pi：t=0 时 sin=0 -> acos(0)=pi/2 -> 0.5
-        assertEquals(0.5, com.neomusic.qq.data.LyricifyPinch.phaseAt(0.0), 1e-6)
-        // 缓动在两端收敛到 0 与 1
+    fun `pinch phase easing and rotation periods match current formulas`() {
+        // phase = (1 - cos(t*pi/6)) / 2：从 0 平滑升到 1，再周期性返回。
+        assertEquals(0.0, com.neomusic.qq.data.LyricifyPinch.phaseAt(0.0), 1e-6)
+        assertEquals(0.5, com.neomusic.qq.data.LyricifyPinch.phaseAt(3.0), 1e-6)
+        assertEquals(1.0, com.neomusic.qq.data.LyricifyPinch.phaseAt(6.0), 1e-6)
+        assertEquals(0.0, com.neomusic.qq.data.LyricifyPinch.phaseAt(12.0), 1e-6)
+        // 五次 Smootherstep 在两端的值。
         assertEquals(0.0, com.neomusic.qq.data.LyricifyPinch.pinchMix(0.0), 1e-6)
+        assertEquals(0.5, com.neomusic.qq.data.LyricifyPinch.pinchMix(0.5), 1e-6)
         assertEquals(1.0, com.neomusic.qq.data.LyricifyPinch.pinchMix(1.0), 1e-6)
-        // 三个实例的周期与 hlsl 一致
-        assertEquals(120.0, com.neomusic.qq.data.LyricifyPinch.rotationPeriodSec(0), 1e-6)
-        assertEquals(90.0, com.neomusic.qq.data.LyricifyPinch.rotationPeriodSec(1), 1e-6)
-        assertEquals(70.0, com.neomusic.qq.data.LyricifyPinch.rotationPeriodSec(2), 1e-6)
+        // 三个图层的自转周期。
+        assertEquals(108.0, com.neomusic.qq.data.LyricifyPinch.rotationPeriodSec(0), 1e-6)
+        assertEquals(84.0, com.neomusic.qq.data.LyricifyPinch.rotationPeriodSec(1), 1e-6)
+        assertEquals(64.0, com.neomusic.qq.data.LyricifyPinch.rotationPeriodSec(2), 1e-6)
     }
 
     @Test
@@ -340,28 +355,28 @@ class QQMusicParsingTest {
     }
 
     @Test
-    fun `rewritePlayHost keeps path and vkey query`() {
-        val original = "https://aqqmusic.tc.qq.com/amobile.music.tc.qq.com/M500song.mp3?vkey=ABC123&guid=42&uin=0"
-        val rewritten = com.neomusic.qq.data.qq.rewritePlayHost(original, "dl.stream.qqmusic.qq.com")
-        assertTrue("主机应被替换：$rewritten", rewritten.contains("dl.stream.qqmusic.qq.com"))
-        assertTrue("路径要保留", rewritten.contains("/amobile.music.tc.qq.com/M500song.mp3"))
-        assertTrue("vkey 要保留", rewritten.contains("vkey=ABC123"))
-        assertTrue("guid/uin 要保留", rewritten.contains("guid=42") && rewritten.contains("uin=0"))
+    fun `rewritePlayHost keeps path and query using reserved test domains`() {
+        val original = "https://origin.media.example.test/archive/M500demo.mp3?token=DEMO_TOKEN&lane=42&listener=0"
+        val rewritten = com.neomusic.qq.data.qq.rewritePlayHost(original, "edge.media.example.test")
+        assertTrue("主机应被替换：$rewritten", rewritten.contains("edge.media.example.test"))
+        assertTrue("路径要保留", rewritten.contains("/archive/M500demo.mp3"))
+        assertTrue("令牌参数要保留", rewritten.contains("token=DEMO_TOKEN"))
+        assertTrue("lane/listener 要保留", rewritten.contains("lane=42") && rewritten.contains("listener=0"))
         assertEquals("非法 URL 原样返回", "not a url", com.neomusic.qq.data.qq.rewritePlayHost("not a url", "x"))
     }
 
     @Test
-    fun `fav playlist row tolerates real field names`() {
-        val json = """{"tid":9806191761,"dirId":18,"name":"过滤掉了听腻的","songnum":97,"logo":"https://music-file.y.qq.com/x.jpg","dirShow":1,"uin":"oioz7KEsNK6Foc"}"""
+    fun `fav playlist row accepts synthetic v_list fields`() {
+        val json = """{"tid":900010020,"dirId":42,"name":"虚构收藏：雨天练习室","songnum":12,"logo":"https://images.example.test/playlists/rain-room.jpg","dirShow":1,"uin":"demo-listener"}"""
         val row = kotlinx.serialization.json.Json.parseToJsonElement(json) as kotlinx.serialization.json.JsonObject
         val playlist = com.neomusic.qq.data.qq.favPlaylistFrom(row)
-        assertNotNull("真实样本应能解析", playlist)
-        assertEquals(9806191761L, playlist!!.id)
-        assertEquals(18L, playlist!!.dirid)
-        assertEquals("过滤掉了听腻的", playlist.title)
-        assertEquals(97, playlist.trackCount)
+        assertNotNull("虚构样例应能解析", playlist)
+        assertEquals(900010020L, playlist!!.id)
+        assertEquals(42L, playlist!!.dirid)
+        assertEquals("虚构收藏：雨天练习室", playlist.title)
+        assertEquals(12, playlist.trackCount)
         assertTrue("应标记为收藏歌单", playlist.isSubscribed)
-        assertTrue("封面应保留", playlist.artwork!!.contains("music-file.y.qq.com"))
+        assertEquals("https://images.example.test/playlists/rain-room.jpg", playlist.artwork)
         assertNull(
             "缺标题要丢弃",
             com.neomusic.qq.data.qq.favPlaylistFrom(
@@ -370,3 +385,4 @@ class QQMusicParsingTest {
         )
     }
 }
+

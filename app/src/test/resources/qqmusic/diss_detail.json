@@ -1,183 +1,223 @@
 {
- "code": 0,
- "cdlist": [
-  {
-   "disstid": "7587104538",
-   "dir_show": 1,
-   "owndir": 0,
-   "dirid": 201,
-   "coveradurl": "",
-   "dissid": 7587104,
-   "login": "on**",
-   "uin": "oioz7ecl7K-z7v**",
-   "encrypt_uin": "oioz7ecl7K-z7v**",
-   "dissname": "我喜欢",
-   "logo": "http://y.gtimg.cn/mediastyle/y/img/cover_love_300.jpg",
-   "pic_mid": "",
-   "album_pic_mid": "",
-   "pic_dpi": 300,
-   "isAd": 0,
-   "desc": "",
-   "ctime": 0,
-   "mtime": 0,
-   "headurl": "http://thirdqq.qlogo.cn/g?b=sdk&k=9HoNBXj9stkkFU24FVKeyA&s=140&t=1591099232",
-   "ifpicurl": "",
-   "nick": "心不变",
-   "nickname": "心不变",
-   "type": 0,
-   "singerid": 0,
-   "singermid": "",
-   "isvip": 0,
-   "isdj": 0,
-   "tags": [],
-   "songnum": 1,
-   "songids": "267957769",
-   "songtypes": "13",
-   "disstype": 0,
-   "dir_pic_url2": "",
-   "song_update_time": 0,
-   "song_update_num": 0,
-   "total_song_num": 1,
-   "song_begin": 0,
-   "cur_song_num": 1,
-   "songlist": [
+  "_fixture": "SYNTHETIC_TEST_DATA_NOT_A_CAPTURED_RESPONSE",
+  "code": 0,
+  "cdlist": [
     {
-     "id": 267957769,
-     "type": 0,
-     "songtype": 13,
-     "mid": "003wGsA84XSlhU",
-     "name": "微微",
-     "title": "微微",
-     "subtitle": "",
-     "interval": 181,
-     "isonly": 0,
-     "language": 0,
-     "genre": 1,
-     "index_cd": 0,
-     "index_album": 1,
-     "status": 0,
-     "fnote": 4009,
-     "url": "",
-     "time_public": "2020-06-03",
-     "tid": 0,
-     "sa": 6144,
-     "ov": 0,
-     "vs": [
-      "063WdrPs0Xlc7M",
-      "",
-      "",
-      "003RTMUb1oZx1a",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "003J6qJp4bDR83",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "001NQniK0HglvH",
-      "",
-      "",
-      "",
-      "",
-      "002wIudJ3HJ5v0",
-      "",
-      "",
-      "",
-      "",
-      "000JkABt27jxBq",
-      "000bEZtQ3kgJTR",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "004em6oz2wVBYb",
-      "003qzJtc2YsvAt",
-      "",
-      ""
-     ],
-     "singer": [
-      {
-       "id": 22874,
-       "mid": "001oXbjs29oPul",
-       "name": "孙子涵",
-       "title": "孙子涵"
-      }
-     ],
-     "album": {
-      "id": 12848921,
-      "mid": "004IOeOJ31pvA6",
-      "pmid": "004IOeOJ31pvA6_1",
-      "name": "微微",
-      "title": "微微",
-      "subtitle": ""
-     },
-     "mv": {
-      "id": 0,
-      "vid": ""
-     },
-     "ksong": {
-      "id": 0,
-      "mid": "0014FiGC1V2jFL"
-     },
-     "file": {
-      "media_mid": "000l2wnd0i73iz",
-      "size_try": 960887,
-      "b_30s": 0,
-      "e_30s": 60000,
-      "try_begin": 45479,
-      "try_end": 79525,
-      "size_24aac": 0,
-      "size_48aac": 1104699,
-      "size_96aac": 2209021,
-      "size_192aac": 4395191,
-      "size_192ogg": 4444380,
-      "size_128mp3": 2898737,
-      "size_320mp3": 7246557,
-      "size_aac": 1104699,
-      "size_ogg": 4444380,
-      "size_128": 2898737,
-      "size_320": 7246557,
-      "size_ape": 0,
-      "size_flac": 21678036,
-      "size_dts": 0,
-      "size_hires": 0
-     },
-     "volume": {
-      "gain": 0.0,
-      "peak": 0.0,
-      "lra": 0.0
-     },
-     "pay": {
-      "pay_month": 1,
-      "price_track": 200,
-      "price_album": 0,
-      "pay_play": 1,
-      "pay_down": 1,
-      "pay_status": 0,
-      "time_free": 0
-     },
-     "action": {
-      "switch": 16897793,
-      "msgid": 13,
-      "msgpay": 6,
-      "alert": 41,
-      "icons": 12992510
-     }
+      "disstid": "900200101",
+      "dir_show": 1,
+      "owndir": 0,
+      "dirid": 301,
+      "coveradurl": "",
+      "dissid": 9002001,
+      "login": "demo**",
+      "uin": "synthetic-listener-0001",
+      "encrypt_uin": "synthetic-listener-0001",
+      "dissname": "虚构歌单：慢速环城线",
+      "logo": "https://images.example.test/covers/slow-loop.png",
+      "pic_mid": "",
+      "album_pic_mid": "",
+      "pic_dpi": 300,
+      "isAd": 0,
+      "desc": "纯虚构样例歌单，仅用于数据结构测试。",
+      "ctime": 0,
+      "mtime": 0,
+      "headurl": "https://images.example.test/avatars/paper-plane.png",
+      "ifpicurl": "",
+      "nick": "纸飞机站长",
+      "nickname": "纸飞机站长",
+      "type": 0,
+      "singerid": 0,
+      "singermid": "",
+      "isvip": 0,
+      "isdj": 0,
+      "tags": [],
+      "songnum": 2,
+      "songids": "930000101,930000102",
+      "songtypes": "0,0",
+      "disstype": 0,
+      "dir_pic_url2": "",
+      "song_update_time": 0,
+      "song_update_num": 0,
+      "total_song_num": 2,
+      "song_begin": 0,
+      "cur_song_num": 2,
+      "songlist": [
+        {
+          "id": 930000101,
+          "type": 0,
+          "songtype": 0,
+          "mid": "SYN_TRACK_0001",
+          "name": "纸折的星港",
+          "title": "纸折的星港",
+          "subtitle": "虚构样例",
+          "interval": 214,
+          "isonly": 1,
+          "language": 0,
+          "genre": 0,
+          "index_cd": 0,
+          "index_album": 1,
+          "status": 0,
+          "fnote": 0,
+          "url": "",
+          "time_public": "2030-01-01",
+          "tid": 0,
+          "sa": 0,
+          "ov": 0,
+          "vs": [
+            "SYN_VS_0001",
+            ""
+          ],
+          "singer": [
+            {
+              "id": 920000101,
+              "mid": "SYN_ARTIST_0001",
+              "name": "晨雾信号塔",
+              "title": "晨雾信号塔"
+            }
+          ],
+          "album": {
+            "id": 910000101,
+            "mid": "SYN_ALBUM_0001",
+            "pmid": "SYN_ALBUM_0001_1",
+            "name": "纸上航海日志",
+            "title": "纸上航海日志",
+            "subtitle": "虚构专辑"
+          },
+          "mv": {
+            "id": 0,
+            "vid": ""
+          },
+          "ksong": {
+            "id": 0,
+            "mid": "SYN_KSING_0001"
+          },
+          "file": {
+            "media_mid": "SYN_MEDIA_0001",
+            "size_try": 0,
+            "b_30s": 0,
+            "e_30s": 60000,
+            "try_begin": 30000,
+            "try_end": 60000,
+            "size_128mp3": 1000001,
+            "size_320mp3": 2000001,
+            "size_flac": 3000001,
+            "size_128": 1000001,
+            "size_320": 2000001,
+            "size_ape": 0
+          },
+          "volume": {
+            "gain": 0,
+            "peak": 0,
+            "lra": 0
+          },
+          "pay": {
+            "pay_month": 0,
+            "price_track": 0,
+            "price_album": 0,
+            "pay_play": 0,
+            "pay_down": 0,
+            "pay_status": 0,
+            "time_free": 1
+          },
+          "action": {
+            "switch": 0,
+            "msgid": 0,
+            "msgpay": 0,
+            "alert": 0,
+            "icons": 0
+          }
+        },
+        {
+          "id": 930000102,
+          "type": 0,
+          "songtype": 0,
+          "mid": "SYN_TRACK_0002",
+          "name": "雨停后的慢车",
+          "title": "雨停后的慢车",
+          "subtitle": "虚构样例",
+          "interval": 198,
+          "isonly": 1,
+          "language": 0,
+          "genre": 0,
+          "index_cd": 0,
+          "index_album": 1,
+          "status": 0,
+          "fnote": 0,
+          "url": "",
+          "time_public": "2030-01-01",
+          "tid": 0,
+          "sa": 0,
+          "ov": 0,
+          "vs": [
+            "SYN_VS_0002",
+            ""
+          ],
+          "singer": [
+            {
+              "id": 920000102,
+              "mid": "SYN_ARTIST_0002",
+              "name": "薄荷电台",
+              "title": "薄荷电台"
+            }
+          ],
+          "album": {
+            "id": 910000102,
+            "mid": "SYN_ALBUM_0002",
+            "pmid": "SYN_ALBUM_0002_1",
+            "name": "周日下午的站台",
+            "title": "周日下午的站台",
+            "subtitle": "虚构专辑"
+          },
+          "mv": {
+            "id": 0,
+            "vid": ""
+          },
+          "ksong": {
+            "id": 0,
+            "mid": "SYN_KSING_0002"
+          },
+          "file": {
+            "media_mid": "SYN_MEDIA_0002",
+            "size_try": 0,
+            "b_30s": 0,
+            "e_30s": 60000,
+            "try_begin": 30000,
+            "try_end": 60000,
+            "size_128mp3": 1000002,
+            "size_320mp3": 2000002,
+            "size_flac": 3000002,
+            "size_128": 1000002,
+            "size_320": 2000002,
+            "size_ape": 0
+          },
+          "volume": {
+            "gain": 0,
+            "peak": 0,
+            "lra": 0
+          },
+          "pay": {
+            "pay_month": 0,
+            "price_track": 0,
+            "price_album": 0,
+            "pay_play": 0,
+            "pay_down": 0,
+            "pay_status": 0,
+            "time_free": 1
+          },
+          "action": {
+            "switch": 0,
+            "msgid": 0,
+            "msgpay": 0,
+            "alert": 0,
+            "icons": 0
+          }
+        }
+      ],
+      "visitnum": 0,
+      "cmtnum": 0,
+      "buynum": 0,
+      "scoreavage": "0.0",
+      "scoreusercount": 0
     }
-   ],
-   "visitnum": 0,
-   "cmtnum": 0,
-   "buynum": 0,
-   "scoreavage": "0.0",
-   "scoreusercount": 0
-  }
- ]
+  ]
 }

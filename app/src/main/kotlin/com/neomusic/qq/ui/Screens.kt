@@ -869,7 +869,7 @@ fun PlaylistPageScreen(
 fun LikedPageScreen(viewModel: AppViewModel, onLogin: () -> Unit) {
     val back = backAction()
     // 只有还没有「喜爱歌曲」快照时才拉一次：重复请求会让服务端返回不同顺序，
-    // 卡片与列表就会各显示一首不同的歌（之前那个「卡片是周杰伦、列表是初音未来」正是这么来的）。
+    // 卡片与列表就会各显示一首不同的歌（例如卡片是甲曲、列表却成了乙曲）。
     androidx.compose.runtime.LaunchedEffect(Unit) {
         if (viewModel.playlistDetail?.playlist?.isFavorites != true) viewModel.openLiked()
     }
