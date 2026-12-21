@@ -64,9 +64,3 @@ KtMusic uses the following third-party open-source libraries. All libraries list
 - **Google Tink** (`com.google.crypto.tink:tink-android`)
   - Copyright Google LLC
   - License: Apache-2.0
-
----
-
-> **开源前自查备注（发布前请核实并删除本段）：**
-> 1. 若项目中 `Lyricify*`（着色器/流体背景）或 `AmllLyricsKt`（逐字歌词渲染）参考或复用了其他开源项目代码，请在此处补充对应项目的原始版权声明与协议；若涉及非自由授权代码，请在公开前替换或移除。
-> 2. 请勿将任何私钥（`.jks` / `.keystore`）、个人 Cookie、或受版权保护的第三方私有密钥提交到公开仓库。
