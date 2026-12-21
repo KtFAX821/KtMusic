@@ -6,6 +6,14 @@
 
 A modern Android music player built with Jetpack Compose, featuring dynamic ambient backgrounds, rich lyric effects, and pluggable music sources.
 
+## Screenshots
+
+<p align="center">
+  <img src="docs/screenshots/11661.jpg" width="30%" alt="Home" />
+  <img src="docs/screenshots/11662.jpg" width="30%" alt="Now Playing" />
+  <img src="docs/screenshots/11663.jpg" width="30%" alt="Lyrics" />
+</p>
+
 ## Features
 
 - **Resilient Audio Pipeline**: Built on Media3 1.5.0 with a unified OkHttp 4.12.0 stack featuring HTTP/2, pure-IP HTTPDNS, parallel multi-CDN racing, and failure cooldown.
