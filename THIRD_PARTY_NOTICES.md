@@ -64,3 +64,12 @@ KtMusic uses the following third-party open-source libraries. All libraries list
 - **Google Tink** (`com.google.crypto.tink:tink-android`)
   - Copyright Google LLC
   - License: Apache-2.0
+
+## Reference Implementations & Inspirations
+
+- **Lyricify Lyrics Helper** (`https://github.com/WXRIW/Lyricify-Lyrics-Helper`)
+  - Portions of the QRC decryption logic (`QrcDes.kt`) are ported from `Decrypter/Qrc/Decrypter.cs` and `Decrypter/Qrc/DESHelper.cs`.
+  - Copyright WXRIW / Lyricify Contributors
+  - License: Apache-2.0
+- **Apple Music-like Lyrics (AMLL)** (`https://github.com/amll-dev/applemusic-like-lyrics`)
+  - Visual style inspiration for the independently written Jetpack Compose fluid lyric view (`AmllLyrics.kt`).
