@@ -20,8 +20,8 @@ android {
         applicationId = "com.neomusic.nf"
         minSdk = 26
         targetSdk = 35
-        versionCode = 215
-        versionName = "4.3.6"
+        versionCode = 216
+        versionName = "4.3.7"
     }
 
     buildFeatures {

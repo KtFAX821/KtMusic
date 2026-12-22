@@ -1,5 +1,7 @@
 package com.neomusic.qq.ui
 
+import com.neomusic.qq.BuildConfig
+import android.app.Activity
 import com.neomusic.qq.data.qq.MusicSourceConfig
 import android.annotation.SuppressLint
 import android.webkit.CookieManager
@@ -46,6 +48,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Home
@@ -737,6 +740,15 @@ fun AccountScreen(viewModel: AppViewModel, onLogin: () -> Unit) {
 
         Spacer(Modifier.height(8.dp))
         LyricEffectSettingsSection(viewModel)
+
+        Spacer(Modifier.height(8.dp))
+        SectionHeading("应用更新")
+        val updateCtx = androidx.compose.ui.platform.LocalContext.current
+        LibraryRow(
+            icon = Icons.Filled.CloudDownload,
+            title = "检查更新 (v${BuildConfig.VERSION_NAME})",
+            onClick = { GitHubUpdater.checkManual(updateCtx as? Activity) },
+        )
 
         Spacer(Modifier.height(8.dp))
         SectionHeading("接口自检")
