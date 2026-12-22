@@ -17,19 +17,22 @@ class SmartLoadErrorPolicy(
     private val isOnlineProvider: () -> Boolean = { true },
 ) : DefaultLoadErrorHandlingPolicy() {
 
-    override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
-        if (loadErrorInfo.errorCount > 2) return C.TIME_UNSET
-        val ex = loadErrorInfo.exception
-        if (ex is HttpDataSource.InvalidResponseCodeException) {
-            val code = ex.responseCode
+    fun computeRetryDelayMs(httpResponseCode: Int?, errorCount: Int): Long {
+        if (errorCount > 2) return C.TIME_UNSET
+        if (httpResponseCode != null) {
             return when {
-                code in 500..599 -> if (loadErrorInfo.errorCount == 1) 500L else 1500L
-                code == 401 || code == 403 || code == 404 || code == 410 -> C.TIME_UNSET
+                httpResponseCode in 500..599 -> if (errorCount == 1) 500L else 1500L
+                httpResponseCode == 401 || httpResponseCode == 403 || httpResponseCode == 404 || httpResponseCode == 410 -> C.TIME_UNSET
                 else -> C.TIME_UNSET
             }
         }
         if (!isOnlineProvider()) return C.TIME_UNSET
-        return if (loadErrorInfo.errorCount == 1) 400L else C.TIME_UNSET
+        return if (errorCount == 1) 400L else C.TIME_UNSET
+    }
+
+    override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
+        val code = (loadErrorInfo.exception as? HttpDataSource.InvalidResponseCodeException)?.responseCode
+        return computeRetryDelayMs(code, loadErrorInfo.errorCount)
     }
 
     override fun getMinimumLoadableRetryCount(dataType: Int): Int = 2

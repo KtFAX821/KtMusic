@@ -92,7 +92,7 @@ class CdnRacerTest {
 
     @Test
     fun `returns null for empty candidate list`() {
-        val racer = CdnRacerEngine(prober = { CdnRacerEngine.ProbeResult(it, 10L, 200, true) })
+        val racer = CdnRacerEngine(clockMs = { 0L }, prober = { CdnRacerEngine.ProbeResult(it, 10L, 200, true) })
         assertNull(racer.pickBestHost(emptyList()))
     }
 }

@@ -55,10 +55,12 @@ class CdnRacerEngine(
             .followRedirects(false)
             .followSslRedirects(false)
             .retryOnConnectionFailure(false)
-            .dns(okhttp3.Dns { hostname ->
-                val all = InetAddress.getAllByName(hostname).toList()
-                val v4 = all.filterIsInstance<Inet4Address>()
-                if (v4.isNotEmpty()) v4 + all.filterNot { it is Inet4Address } else all
+            .dns(object : okhttp3.Dns {
+                override fun lookup(hostname: String): List<InetAddress> {
+                    val all = InetAddress.getAllByName(hostname).toList()
+                    val v4 = all.filterIsInstance<Inet4Address>()
+                    return if (v4.isNotEmpty()) v4 + all.filterNot { it is Inet4Address } else all
+                }
             })
             .build(),
     ) : HostProber {
