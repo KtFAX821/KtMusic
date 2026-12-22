@@ -72,6 +72,7 @@ object GitHubUpdater {
             override fun onActivityResumed(activity: Activity) {
                 lastActivityRef = WeakReference(activity)
                 checkAsync(activity)
+                CredentialRefresher.onAppResumed(activity)
             }
             override fun onActivityCreated(a: Activity, b: Bundle?) {}
             override fun onActivityStarted(a: Activity) {}

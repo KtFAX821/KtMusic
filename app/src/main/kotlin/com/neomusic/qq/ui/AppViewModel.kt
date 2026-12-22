@@ -160,6 +160,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     init {
+        CredentialRefresher.attachViewModel(this)
         val app = getApplication<Application>()
         RecentPlays.init(app)
         LockScreenGuard.init(app)
