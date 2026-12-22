@@ -492,6 +492,13 @@ fun formatDuration(ms: Long): String {
 /** Brand red for favorites; other accents come from the theme. */
 fun formatRemaining(ms: Long): String = "-" + formatDuration(ms)
 
+fun syncedRemainingMs(durationMs: Long, positionMs: Long): Long {
+    if (durationMs <= 0L) return 0L
+    val totalSec = durationMs / 1000L
+    val elapsedSec = positionMs.coerceAtLeast(0L) / 1000L
+    return (totalSec - elapsedSec).coerceAtLeast(0L) * 1000L
+}
+
 @Composable
 fun EmptyState(text: String, modifier: Modifier = Modifier) {
     Box(

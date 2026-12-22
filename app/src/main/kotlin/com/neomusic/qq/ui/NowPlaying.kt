@@ -323,7 +323,7 @@ fun NowPlayingScreen(
                         viewModel.seekTo((sliderValue * viewModel.durationMs).toLong())
                     },
                 )
-                val remainingMs = viewModel.durationMs - viewModel.positionMs
+                val remainingMs = syncedRemainingMs(viewModel.durationMs, viewModel.positionMs)
                 // 时长未知时右侧留空；剩余不足一秒也按 0:00 显示，
                 // 否则 formatRemaining 会拼出 -0:00 这种一眼是 bug 的读数，改公共函数会波及其它页面。
                 val remainingText = when {
