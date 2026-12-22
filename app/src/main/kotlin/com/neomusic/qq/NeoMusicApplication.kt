@@ -12,6 +12,11 @@ import com.neomusic.qq.data.qq.QQCredential
 import com.neomusic.qq.data.qq.MusicSourceConfig
 import com.neomusic.qq.data.qq.QQMusicApi
 import com.neomusic.qq.data.qq.QQMusicDiscovery
+import com.neomusic.qq.data.qq.QQHttp
+import com.neomusic.qq.data.qq.OkHttpAudioDataSourceFactory
+import com.neomusic.qq.ui.GitHubUpdater
+import com.neomusic.qq.ui.PlaybackRecovery
+import com.neomusic.qq.ui.SmartLoadErrorPolicy
 import kotlinx.coroutines.flow.first
 
 /**
@@ -70,12 +75,16 @@ class AppContainer(context: Application) {
 
     private val mediaSourceFactory: androidx.media3.exoplayer.source.DefaultMediaSourceFactory =
         androidx.media3.exoplayer.source.DefaultMediaSourceFactory(context).apply {
-            mediaCache?.let { cache ->
+            setLoadErrorHandlingPolicy(SmartLoadErrorPolicy { PlaybackRecovery.isOnline })
+            val okHttpFactory = OkHttpAudioDataSourceFactory(QQHttp.defaultClient())
+            if (mediaCache != null) {
                 setDataSourceFactory(
                     androidx.media3.datasource.cache.CacheDataSource.Factory()
-                        .setCache(cache)
-                        .setUpstreamDataSourceFactory(androidx.media3.datasource.DefaultDataSource.Factory(context)),
+                        .setCache(mediaCache)
+                        .setUpstreamDataSourceFactory(okHttpFactory),
                 )
+            } else {
+                setDataSourceFactory(okHttpFactory)
             }
         }
 
@@ -157,6 +166,28 @@ class NeoMusicApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+        GitHubUpdater.register(this)
+        PlaybackRecovery.attach(this) { pos, _ ->
+            runCatching {
+                if (pos > 0L) container.player.seekTo(pos)
+                container.player.prepare()
+                container.player.play()
+            }
+        }
+        container.player.addListener(object : androidx.media3.common.Player.Listener {
+            override fun onPlaybackStateChanged(state: Int) {
+                PlaybackRecovery.onPlayerState(container.player, state)
+            }
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                PlaybackRecovery.onPlaybackError(container.player, error, null) { pos, _ ->
+                    runCatching {
+                        if (pos > 0L) container.player.seekTo(pos)
+                        container.player.prepare()
+                        container.player.play()
+                    }
+                }
+            }
+        })
 
         // 注意：这里**不再**在冷启动时 startService，也不立刻连控制器。
         // Android 16 / ColorOS 17 对前台服务启动时机限制很严，冷启动就起一个 mediaPlayback 服务

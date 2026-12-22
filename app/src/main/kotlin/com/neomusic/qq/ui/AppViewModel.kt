@@ -29,6 +29,7 @@ import com.neomusic.qq.data.qq.SearchItem
 import com.neomusic.qq.data.qq.SearchKind
 import com.neomusic.qq.data.qq.SingerDetail
 import com.neomusic.qq.data.qq.Song
+import com.neomusic.qq.data.qq.CdnRacer
 import com.neomusic.qq.data.qq.TopList
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -159,6 +160,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     init {
+        val app = getApplication<Application>()
+        RecentPlays.init(app)
+        LockScreenGuard.init(app)
+        PlaybackMetrics.init(app)
+        CdnRacer.warmUpAsync()
         container.credential?.let { cred ->
             android.util.Log.d("QQCookieKeys", com.neomusic.qq.data.qq.cookieKeysForDebug(cred.cookie).joinToString(","))
             ensureEncryptUin(cred)
@@ -665,6 +671,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun submitSearch(value: String = query, kind: SearchKind = searchKind) {
+        SearchStaggerHelper.bumpGen()
         query = value
         searchKind = kind
         if (value.isBlank()) return
@@ -1279,6 +1286,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         lyric = null
         qrcLines = emptyList()
         SmartRadio.onTrackChanged(this)
+        RecentPlays.recordPlay(nowPlaying)
         loadAmbientPalette(song.artwork)
         playbackError = null
         viewModelScope.launch {

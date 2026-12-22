@@ -1,3 +1,10 @@
+import java.util.Properties
+
+val localProps = Properties().apply {
+    val f = rootProject.file("local.properties")
+    if (f.exists()) f.inputStream().use(::load)
+}
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -10,11 +17,11 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.neomusic.qq"
+        applicationId = "com.neomusic.nf"
         minSdk = 26
         targetSdk = 35
-        versionCode = 213
-        versionName = "4.3.4"
+        versionCode = 215
+        versionName = "4.3.6"
     }
 
     buildFeatures {
@@ -31,14 +38,30 @@ android {
         jvmTarget = "17"
     }
 
+    signingConfigs {
+        create("release") {
+            val storePath = localProps.getProperty("KT_STORE_FILE")?.trim().orEmpty()
+            if (storePath.isNotEmpty() && rootProject.file(storePath).exists()) {
+                storeFile = rootProject.file(storePath)
+                storePassword = localProps.getProperty("KT_STORE_PASSWORD", "")
+                keyAlias = localProps.getProperty("KT_KEY_ALIAS", "")
+                keyPassword = localProps.getProperty("KT_KEY_PASSWORD", "")
+            }
+        }
+    }
+
     buildTypes {
         debug {
             isMinifyEnabled = false
         }
         release {
             isMinifyEnabled = false
-            // 本地验证用 debug 签名，避免额外维护 keystore；正式分发请替换为自己的签名。
-            signingConfig = signingConfigs.getByName("debug")
+            val releaseCfg = signingConfigs.getByName("release")
+            signingConfig = if (releaseCfg.storeFile != null) {
+                releaseCfg
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
 

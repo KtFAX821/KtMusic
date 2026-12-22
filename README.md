@@ -22,6 +22,7 @@
 - **应用内更新检查**：启动时静默检测 GitHub Releases 新版本，弹窗展示更新日志并直达最新 APK 下载链接。
 - **播放体验指标与诊断**：本地持久化播放体验分、缓冲/错误事件记录与网络自检。
 - **现代界面与歌词**：Jetpack Compose Material 3 界面，支持逐字歌词与高级歌词视觉效果。
+- **最近播放（v4.3.6 新增）**：资料库中位于「播放列表」与「艺人」之间，本地持久化保存近期播放的 **2,500 首**歌曲（按 `mid` 去重、最新置顶、原子落盘），采用与搜索结果一致的错峰入场动效。
 - **个性电台（Smart Radio）**：主页内置无限连播入口，支持可插拔远端召回与本地轻量重排（150 首去重窗口、切歌/完播/收藏隐式反馈打分、歌手防扎堆），并在进入主页时后台预拉首曲封面实现点击秒播。
 
 ## 下载与更新
@@ -36,6 +37,21 @@
    ```bash
    ./gradlew assembleRelease
    ```
+
+### 脱敏说明（MusicSourceConfig）
+
+本开源仓库出于合规考量采用脱敏设计：`app/src/main/kotlin/com/neomusic/qq/data/qq/MusicSourceConfig.kt` 中的接口地址与 CDN 候选列表默认留空，直接编译开源源码时在线曲库功能不可用。开发者可在应用启动前自行注入自定义 `MusicSourceConfig` 端点与 CDN 候选列表。
+
+### 本地签名配置（`local.properties`）
+
+在项目根目录的 `local.properties` 中添加以下字段即可启用 Release 签名（未配置时 Gradle 会自动回退为 debug 签名）：
+
+```properties
+KT_STORE_FILE=your-release.keystore
+KT_STORE_PASSWORD=<your-password>
+KT_KEY_ALIAS=your_key_alias
+KT_KEY_PASSWORD=<your-password>
+```
 
 ## 开源协议与致谢
 

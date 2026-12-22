@@ -204,6 +204,7 @@ fun NeoMusicApp(viewModel: AppViewModel = viewModel()) {
                                 tab = Tab.QUEUE
                                 destination = Destination.Queue
                             },
+                            onOpenRecent = { destination = Destination.LibraryPage(RecentPlays.PAGE_TITLE) },
                         )
                         Destination.Account -> AccountScreen(
                             viewModel = viewModel,

@@ -63,11 +63,16 @@ object MusicSourceConfig {
 
     /** HTTP 请求 User-Agent，默认使用 KtMusic 自身标识。 */
     @Volatile
-    var userAgent: String = "KtMusic/4.3.4 (Android)"
+    var userAgent: String = "KtMusic/4.3.6 (Android)"
 
     /** 音频流备用 CDN 主机候选列表，默认为空（由外部配置注入）。 */
     @Volatile
     var cdnHostCandidates: List<String> = emptyList()
+
+    /** [CdnRacer] 使用的别名，与 [cdnHostCandidates] 同步。 */
+    var cdnCandidates: List<String>
+        get() = cdnHostCandidates
+        set(value) { cdnHostCandidates = value }
 
     /** 已知不稳定、需优先跳过的主机集合，默认为空。 */
     @Volatile
