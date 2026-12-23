@@ -9,6 +9,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.time.LocalDate
+import java.time.YearMonth
 
 class ListeningStatsTest {
 
@@ -179,5 +180,39 @@ class ListeningStatsTest {
         assertEquals(2026, years.first())
         assertTrue(years.contains(2025))
         assertTrue(years.contains(2021))
+    }
+
+    @Test
+    fun `filters arbitrary historical dates and months`() {
+        val sDec5 = song("D5", "Dec 5 Song", "Artist D")
+        val sJun = song("J6", "June Song", "Artist J")
+        val today = LocalDate.of(2026, 12, 24)
+
+        fun play20s(s: Song, d: LocalDate) {
+            var ts = 30_000_000L
+            for (i in 0 until 20) {
+                ListeningStats.recordTick(true, s, i * 1_000L, ts, d, 16)
+                ts += 1_000L
+            }
+            ListeningStats.recordTick(false, s, 20_000L, ts, d, 16)
+        }
+
+        play20s(sDec5, LocalDate.of(2026, 12, 5))
+        play20s(sJun, LocalDate.of(2026, 6, 18))
+
+        val daySnap = ListeningStats.buildSnapshot(StatsRange.TODAY, today, date = LocalDate.of(2026, 12, 5))
+        assertEquals("12 月 5 日", daySnap.periodLabel)
+        assertEquals("12 月 5 日时段分布", daySnap.chartTitle)
+        assertEquals(20_000L, daySnap.totalMs)
+        assertEquals("D5", daySnap.topSongs.single().song.mid)
+
+        val monthSnap = ListeningStats.buildSnapshot(StatsRange.MONTH, today, month = YearMonth.of(2026, 6))
+        assertEquals("6 月", monthSnap.periodLabel)
+        assertEquals("6 月每日听歌", monthSnap.chartTitle)
+        assertEquals(20_000L, monthSnap.totalMs)
+        assertEquals("J6", monthSnap.topSongs.single().song.mid)
+
+        assertTrue(ListeningStats.selectableDates(today).contains(LocalDate.of(2026, 6, 18)))
+        assertTrue(ListeningStats.selectableMonths(today).contains(YearMonth.of(2026, 6)))
     }
 }

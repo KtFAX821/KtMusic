@@ -45,7 +45,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.heightIn
 import java.time.LocalDate
+import java.time.YearMonth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -90,13 +92,25 @@ fun ListeningStatsScreen(
     viewModel: AppViewModel,
     onBack: () -> Unit,
 ) {
-    val currentYear = remember { LocalDate.now().year }
+    val today = remember { LocalDate.now() }
+    val currentMonth = remember(today) { YearMonth.from(today) }
+    val currentYear = today.year
     var selectedRange by remember { mutableStateOf(StatsRange.TODAY) }
+    var selectedDate by remember { mutableStateOf(today) }
+    var selectedMonth by remember { mutableStateOf(currentMonth) }
     var selectedYear by remember { mutableStateOf(currentYear) }
     val revision = ListeningStats.revisionState.value
-    val selectableYears = remember(revision) { ListeningStats.selectableYears() }
-    val snapshot = remember(selectedRange, selectedYear, revision) {
-        ListeningStats.buildSnapshot(selectedRange, year = selectedYear)
+    val selectableDates = remember(revision) { ListeningStats.selectableDates(today) }
+    val selectableMonths = remember(revision) { ListeningStats.selectableMonths(today) }
+    val selectableYears = remember(revision) { ListeningStats.selectableYears(today) }
+    val snapshot = remember(selectedRange, selectedDate, selectedMonth, selectedYear, revision) {
+        ListeningStats.buildSnapshot(
+            range = selectedRange,
+            today = today,
+            date = selectedDate,
+            month = selectedMonth,
+            year = selectedYear,
+        )
     }
 
     LazyColumn(
@@ -130,24 +144,100 @@ fun ListeningStatsScreen(
             }
         }
 
-        // 时间维度分段切换：今日 / 本月 / 今年(可选年份) / 全部
+        // 时间维度分段切换：今日(可选日期) / 本月(可选月份) / 今年(可选年份) / 全部
         item {
+            val dayTabLabel = when {
+                selectedDate == today -> StatsRange.TODAY.label
+                selectedDate == today.minusDays(1) -> "昨日"
+                else -> "${selectedDate.monthValue}/${selectedDate.dayOfMonth}"
+            }
+            val monthTabLabel = when {
+                selectedMonth == currentMonth -> StatsRange.MONTH.label
+                selectedMonth.year == currentYear -> "${selectedMonth.monthValue}月"
+                else -> "${selectedMonth.year % 100}/${selectedMonth.monthValue}"
+            }
+            val yearTabLabel = if (selectedYear == currentYear) StatsRange.YEAR.label else "${selectedYear}年"
+
             Column(
                 modifier = Modifier.padding(horizontal = ScreenPadding, vertical = 6.dp),
             ) {
                 RangeSelectorRow(
                     selected = selectedRange,
-                    yearLabel = if (selectedYear == currentYear) StatsRange.YEAR.label else "${selectedYear}年",
+                    dayLabel = dayTabLabel,
+                    monthLabel = monthTabLabel,
+                    yearLabel = yearTabLabel,
                     onSelect = { selectedRange = it },
                 )
-                AnimatedVisibility(visible = selectedRange == StatsRange.YEAR) {
-                    YearSelectorBar(
-                        selectedYear = selectedYear,
-                        currentYear = currentYear,
-                        years = selectableYears,
-                        onSelectYear = { selectedYear = it },
-                        modifier = Modifier.padding(top = 10.dp),
-                    )
+                AnimatedVisibility(visible = selectedRange != StatsRange.ALL) {
+                    when (selectedRange) {
+                        StatsRange.TODAY -> {
+                            val minDate = minOf(selectableDates.lastOrNull() ?: today, today.minusYears(5))
+                            PeriodSelectorBar(
+                                displayText = when {
+                                    selectedDate == today -> "${selectedDate.year}年${selectedDate.monthValue}月${selectedDate.dayOfMonth}日 · 今日"
+                                    selectedDate == today.minusDays(1) -> "${selectedDate.year}年${selectedDate.monthValue}月${selectedDate.dayOfMonth}日 · 昨日"
+                                    else -> "${selectedDate.year}年${selectedDate.monthValue}月${selectedDate.dayOfMonth}日"
+                                },
+                                canPrev = selectedDate.isAfter(minDate),
+                                canNext = selectedDate.isBefore(today),
+                                onPrev = { selectedDate = selectedDate.minusDays(1) },
+                                onNext = { selectedDate = selectedDate.plusDays(1) },
+                                options = selectableDates.map { d ->
+                                    val lbl = when {
+                                        d == today -> "${d.year}年${d.monthValue}月${d.dayOfMonth}日（今日）"
+                                        d == today.minusDays(1) -> "${d.year}年${d.monthValue}月${d.dayOfMonth}日（昨日）"
+                                        else -> "${d.year}年${d.monthValue}月${d.dayOfMonth}日"
+                                    }
+                                    Triple(d == selectedDate, lbl, { selectedDate = d })
+                                },
+                                modifier = Modifier.padding(top = 10.dp),
+                            )
+                        }
+                        StatsRange.MONTH -> {
+                            val minYm = selectableMonths.lastOrNull() ?: currentMonth.minusMonths(23)
+                            PeriodSelectorBar(
+                                displayText = if (selectedMonth == currentMonth) {
+                                    "${selectedMonth.year} 年 ${selectedMonth.monthValue} 月 · 本月"
+                                } else {
+                                    "${selectedMonth.year} 年 ${selectedMonth.monthValue} 月"
+                                },
+                                canPrev = selectedMonth.isAfter(minYm),
+                                canNext = selectedMonth.isBefore(currentMonth),
+                                onPrev = { selectedMonth = selectedMonth.minusMonths(1) },
+                                onNext = { selectedMonth = selectedMonth.plusMonths(1) },
+                                options = selectableMonths.map { ym ->
+                                    val lbl = if (ym == currentMonth) {
+                                        "${ym.year} 年 ${ym.monthValue} 月（本月）"
+                                    } else {
+                                        "${ym.year} 年 ${ym.monthValue} 月"
+                                    }
+                                    Triple(ym == selectedMonth, lbl, { selectedMonth = ym })
+                                },
+                                modifier = Modifier.padding(top = 10.dp),
+                            )
+                        }
+                        StatsRange.YEAR -> {
+                            val minYear = selectableYears.lastOrNull() ?: (currentYear - 5)
+                            val maxYear = selectableYears.firstOrNull() ?: currentYear
+                            PeriodSelectorBar(
+                                displayText = if (selectedYear == currentYear) {
+                                    "${selectedYear} 年 · 今年"
+                                } else {
+                                    "${selectedYear} 年"
+                                },
+                                canPrev = selectedYear > minYear,
+                                canNext = selectedYear < maxYear,
+                                onPrev = { selectedYear -= 1 },
+                                onNext = { selectedYear += 1 },
+                                options = selectableYears.map { yr ->
+                                    val lbl = if (yr == currentYear) "${yr} 年（今年）" else "${yr} 年"
+                                    Triple(yr == selectedYear, lbl, { selectedYear = yr })
+                                },
+                                modifier = Modifier.padding(top = 10.dp),
+                            )
+                        }
+                        StatsRange.ALL -> Unit
+                    }
                 }
             }
         }
@@ -309,6 +399,8 @@ private object FluidCapsuleShader {
 @Composable
 private fun RangeSelectorRow(
     selected: StatsRange,
+    dayLabel: String,
+    monthLabel: String,
     yearLabel: String,
     onSelect: (StatsRange) -> Unit,
     modifier: Modifier = Modifier,
@@ -485,7 +577,12 @@ private fun RangeSelectorRow(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = if (range == StatsRange.YEAR) yearLabel else range.label,
+                        text = when (range) {
+                            StatsRange.TODAY -> dayLabel
+                            StatsRange.MONTH -> monthLabel
+                            StatsRange.YEAR -> yearLabel
+                            StatsRange.ALL -> range.label
+                        },
                         fontSize = 14.sp,
                         fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
                         color = labelColor,
@@ -499,19 +596,17 @@ private fun RangeSelectorRow(
 
 
 @Composable
-private fun YearSelectorBar(
-    selectedYear: Int,
-    currentYear: Int,
-    years: List<Int>,
-    onSelectYear: (Int) -> Unit,
+private fun PeriodSelectorBar(
+    displayText: String,
+    canPrev: Boolean,
+    canNext: Boolean,
+    onPrev: () -> Unit,
+    onNext: () -> Unit,
+    options: List<Triple<Boolean, String, () -> Unit>>,
     modifier: Modifier = Modifier,
 ) {
     val haptic = LocalHapticFeedback.current
     var menuExpanded by remember { mutableStateOf(false) }
-    val minYear = years.lastOrNull() ?: (currentYear - 5)
-    val maxYear = years.firstOrNull() ?: currentYear
-    val canPrev = selectedYear > minYear
-    val canNext = selectedYear < maxYear
 
     Surface(
         modifier = modifier
@@ -531,14 +626,14 @@ private fun YearSelectorBar(
                 onClick = {
                     if (canPrev) {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onSelectYear(selectedYear - 1)
+                        onPrev()
                     }
                 },
                 enabled = canPrev,
             ) {
                 Icon(
                     imageVector = Icons.Rounded.ChevronLeft,
-                    contentDescription = "上一年",
+                    contentDescription = "上一项",
                     tint = if (canPrev) {
                         MaterialTheme.colorScheme.onSurface
                     } else {
@@ -556,15 +651,16 @@ private fun YearSelectorBar(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = if (selectedYear == currentYear) "${selectedYear} 年 · 今年" else "${selectedYear} 年",
+                        text = displayText,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
                     )
                     Spacer(Modifier.width(4.dp))
                     Icon(
                         imageVector = Icons.Rounded.KeyboardArrowDown,
-                        contentDescription = "选择年份",
+                        contentDescription = "选择时间",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(18.dp),
                     )
@@ -573,13 +669,13 @@ private fun YearSelectorBar(
                 DropdownMenu(
                     expanded = menuExpanded,
                     onDismissRequest = { menuExpanded = false },
+                    modifier = Modifier.heightIn(max = 320.dp),
                 ) {
-                    for (yr in years) {
-                        val isSelected = yr == selectedYear
+                    for ((isSelected, label, onPick) in options) {
                         DropdownMenuItem(
                             text = {
                                 Text(
-                                    text = if (yr == currentYear) "${yr} 年（今年）" else "${yr} 年",
+                                    text = label,
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                                     color = if (isSelected) {
                                         MaterialTheme.colorScheme.primary
@@ -590,9 +686,9 @@ private fun YearSelectorBar(
                             },
                             onClick = {
                                 menuExpanded = false
-                                if (yr != selectedYear) {
+                                if (!isSelected) {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onSelectYear(yr)
+                                    onPick()
                                 }
                             },
                         )
@@ -604,14 +700,14 @@ private fun YearSelectorBar(
                 onClick = {
                     if (canNext) {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onSelectYear(selectedYear + 1)
+                        onNext()
                     }
                 },
                 enabled = canNext,
             ) {
                 Icon(
                     imageVector = Icons.Rounded.ChevronRight,
-                    contentDescription = "下一年",
+                    contentDescription = "下一项",
                     tint = if (canNext) {
                         MaterialTheme.colorScheme.onSurface
                     } else {

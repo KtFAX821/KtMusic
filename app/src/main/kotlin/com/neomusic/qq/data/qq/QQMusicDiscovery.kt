@@ -434,61 +434,14 @@ class QQMusicDiscovery(private val api: QQMusicApi) {
         }
     }
 
-    suspend fun followedArtists(cred: QQCredential): List<ArtistRef> {
-        val body = http.getJson(
-            "${QQMusicApi.API}/rsc/fcgi-bin/fcg_order_singer_getlist.fcg",
-            listOf("utf8" to "1", "page" to "1", "perpage" to "100", "uin" to cred.uin,
-                "g_tk" to "5381", "format" to "json"),
-            cred,
-        )
-        val code = body.obj()?.int("code") ?: 0
-        if (code == 1000) throw QQMusicException.NotLoggedIn()
-        return body.obj()?.arr("list")?.objects().orEmpty().mapNotNull { row ->
-            val singerMid = row.str("singer_mid") ?: row.str("singerMID") ?: return@mapNotNull null
-            ArtistRef(
-                id = row.long("singer_id") ?: row.long("singerID") ?: 0,
-                mid = singerMid,
-                name = row.str("singer_name") ?: row.str("singerName").orEmpty(),
-                artwork = artistArtwork(singerMid),
-            )
-        }
-    }
+    suspend fun followedArtists(cred: QQCredential): List<ArtistRef> =
+        ArtistAlbumSync.fetchFollowedArtists(http, cred)
 
-    suspend fun followedAlbums(cred: QQCredential): List<Album> {
-        val body = http.getJson(
-            "${QQMusicApi.API}/fav/fcgi-bin/fcg_get_profile_order_asset.fcg",
-            listOf("ct" to "20", "cid" to "205360956", "userid" to cred.uin,
-                "reqtype" to "2", "sin" to "0", "ein" to "99"),
-            cred,
-        )
-        val code = body.obj()?.int("code") ?: 0
-        if (code == 1000) throw QQMusicException.NotLoggedIn()
-        return body.obj()?.obj("data")?.arr("albumlist")?.objects().orEmpty().mapNotNull { row ->
-            val albumMid = row.str("albummid") ?: row.str("albumMID") ?: return@mapNotNull null
-            Album(
-                id = row.long("albumid") ?: row.long("albumID") ?: 0,
-                mid = albumMid,
-                title = row.str("albumname") ?: row.str("albumName").orEmpty(),
-                artist = row.str("singername") ?: row.str("singerName").orEmpty(),
-                artwork = albumArtwork(albumMid),
-                publishDate = row.str("pubtime"),
-            )
-        }
-    }
+    suspend fun followedAlbums(cred: QQCredential): List<Album> =
+        ArtistAlbumSync.fetchFollowedAlbums(http, cred)
 
-    suspend fun setArtistFollowed(mid: String, followed: Boolean, cred: QQCredential) {
-        val path = if (followed) "fcg_order_singer_add.fcg" else "fcg_order_singer_del.fcg"
-        val body = runCatching {
-            http.getJson(
-                "${QQMusicApi.API}/rsc/fcgi-bin/$path",
-                listOf("g_tk" to "5381", "format" to "json", "singermid" to mid),
-                cred,
-            )
-        }.getOrElse { throw QQMusicException.Server(0, "关注操作失败，请稍后重试。") }
-        val code = body.obj()?.int("code") ?: 0
-        if (code == 1000) throw QQMusicException.NotLoggedIn()
-        if (code != 0) throw QQMusicException.Server(code, body.obj()?.str("msg"))
-    }
+    suspend fun setArtistFollowed(mid: String, followed: Boolean, cred: QQCredential) =
+        ArtistAlbumSync.setArtistFollowed(http, mid, followed, cred)
 
     /** 构造统一 RPC 请求信封。 */
     internal fun musicuEnvelope(key: String, module: String, method: String,

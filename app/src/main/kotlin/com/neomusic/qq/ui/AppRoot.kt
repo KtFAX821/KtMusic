@@ -202,6 +202,7 @@ fun NeoMusicApp(viewModel: AppViewModel = viewModel()) {
                             onOpenPlaylist = { destination = Destination.PlaylistPage(it.id, it.title) },
                             onOpenLogin = { showLogin = true },
                             onOpenArtists = { destination = Destination.LibraryPage("艺人") },
+                            onOpenAlbums = { destination = Destination.LibraryPage(FavoriteAlbums.ALBUMS_PAGE_TITLE) },
                             onOpenDownloads = { destination = Destination.LibraryPage("已下载") },
                             onOpenQueue = {
                                 tab = Tab.QUEUE
@@ -222,12 +223,12 @@ fun NeoMusicApp(viewModel: AppViewModel = viewModel()) {
                             viewModel = viewModel,
                             destination = current,
                         )
-                        is Destination.AlbumPage -> AlbumPageScreen(viewModel, current)
+                        is Destination.AlbumPage -> AlbumPageScreenWithFav(viewModel, current)
                         is Destination.ArtistPage -> ArtistPageScreen(viewModel, current) {
                             destination = Destination.AlbumPage(it.mid, it.title)
                         }
                         is Destination.TopPage -> TopPageScreen(viewModel, current)
-                        is Destination.LibraryPage -> LibrarySectionScreen(viewModel, current)
+                        is Destination.LibraryPage -> LibrarySectionScreen(viewModel, current, onOpenAlbum = { album -> destination = Destination.AlbumPage(album.mid, album.title) })
                         }
                     }
                 }

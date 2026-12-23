@@ -471,6 +471,7 @@ fun LibraryScreen(
     onOpenPlaylist: (Playlist) -> Unit,
     onOpenLogin: () -> Unit,
     onOpenArtists: () -> Unit,
+    onOpenAlbums: () -> Unit = {},
     onOpenDownloads: () -> Unit,
     onOpenQueue: () -> Unit,
     onOpenRecent: () -> Unit = {},
@@ -571,7 +572,7 @@ fun LibraryScreen(
         item { RecentLibraryRow(onOpenRecent = onOpenRecent) }
         item { StatsLibraryRow(onOpenStats = onOpenStats) }
         item { LibraryRow(Icons.Default.Person, "艺人") { onOpenArtists() } }
-        item { LibraryRow(Icons.Default.Album, "专辑") { onOpenLocal() } }
+        item { LibraryRow(Icons.Default.Album, "专辑") { onOpenAlbums() } }
         item { LibraryRow(Icons.Default.MusicNote, "歌曲") { onOpenLocal() } }
         item { LibraryRow(Icons.Default.ArrowDownward, "已下载", showDivider = false) { onOpenDownloads() } }
 
@@ -610,10 +611,18 @@ fun LibraryScreen(
 }
 
 @Composable
-fun LibrarySectionScreen(viewModel: AppViewModel, destination: Destination.LibraryPage) {
+fun LibrarySectionScreen(viewModel: AppViewModel, destination: Destination.LibraryPage, onOpenAlbum: (Album) -> Unit = {}) {
     val back = backAction()
     if (destination.title == ListeningStats.PAGE_TITLE) {
         ListeningStatsScreen(viewModel = viewModel, onBack = { back?.invoke() })
+        return
+    }
+    if (destination.title == FavoriteAlbums.ALBUMS_PAGE_TITLE) {
+        FavoriteAlbumsScreen(viewModel = viewModel, onBack = { back?.invoke() }, onOpenAlbum = onOpenAlbum)
+        return
+    }
+    if (destination.title == FavoriteAlbums.ARTISTS_PAGE_TITLE) {
+        FollowedArtistsScreen(viewModel = viewModel, onBack = { back?.invoke() })
         return
     }
     if (destination.title == RecentPlays.PAGE_TITLE) {

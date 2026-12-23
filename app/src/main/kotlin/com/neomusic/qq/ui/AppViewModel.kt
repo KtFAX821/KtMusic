@@ -164,6 +164,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val app = getApplication<Application>()
         RecentPlays.init(app)
         ListeningStats.attach(this, app)
+        FavoriteAlbums.attach(this, app)
         LockScreenGuard.init(app)
         PlaybackMetrics.init(app)
         CdnRacer.warmUpAsync()
@@ -1096,24 +1097,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** 关注 / 取关歌手。接口按 singermid 操作，不依赖数字 singerid。 */
+    /** 关注 / 取关歌手（优先新版 ConcernSystemServer RPC，附带真实 g_tk 回退与本地持久化）。 */
     fun toggleArtistFollow(artist: ArtistRef) {
-        val mid = artist.mid ?: return
-        val cred = credential ?: run {
-            detailError = "请先登录 QQ 音乐。"
-            return
-        }
-        viewModelScope.launch {
-            val following = mid !in followedArtistMids
-            try {
-                discovery.setArtistFollowed(mid, following, cred)
-                followedArtistMids = if (following) followedArtistMids + mid else followedArtistMids - mid
-                followedArtists = runCatching { discovery.followedArtists(cred) }
-                    .getOrDefault(followedArtists)
-            } catch (error: Exception) {
-                detailError = error.message
-            }
-        }
+        FavoriteAlbums.toggleArtistFollow(this, artist)
     }
 
     // MARK: 播放

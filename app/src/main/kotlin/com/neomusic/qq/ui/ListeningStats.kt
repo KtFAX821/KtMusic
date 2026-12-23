@@ -308,6 +308,40 @@ object ListeningStats {
         }
     }
 
+    fun selectableDates(today: LocalDate = LocalDate.now()): List<LocalDate> {
+        synchronized(lock) {
+            val set = LinkedHashSet<LocalDate>()
+            for (i in 0L until 30L) {
+                set.add(today.minusDays(i))
+            }
+            for (k in days.keys) {
+                runCatching { LocalDate.parse(k) }.getOrNull()?.let { d ->
+                    if (!d.isAfter(today)) set.add(d)
+                }
+            }
+            return set.sortedDescending()
+        }
+    }
+
+    fun selectableMonths(today: LocalDate = LocalDate.now()): List<YearMonth> {
+        synchronized(lock) {
+            val currentYm = YearMonth.from(today)
+            val earliest = days.keys
+                .mapNotNull { k ->
+                    if (k.length >= 7) runCatching { YearMonth.parse(k.substring(0, 7)) }.getOrNull() else null
+                }
+                .minOrNull()
+            val minYm = minOf(earliest ?: currentYm, currentYm.minusMonths(23))
+            val out = ArrayList<YearMonth>()
+            var cur = currentYm
+            while (!cur.isBefore(minYm)) {
+                out.add(cur)
+                cur = cur.minusMonths(1)
+            }
+            return out
+        }
+    }
+
     fun selectableYears(today: LocalDate = LocalDate.now()): List<Int> {
         synchronized(lock) {
             val earliest = days.keys
@@ -322,16 +356,18 @@ object ListeningStats {
     fun buildSnapshot(
         range: StatsRange,
         today: LocalDate = LocalDate.now(),
+        date: LocalDate = today,
+        month: YearMonth = YearMonth.from(today),
         year: Int = today.year,
     ): StatsSnapshot {
         synchronized(lock) {
-            val todayKey = today.toString()
-            val monthPrefix = todayKey.substring(0, 7)
+            val dayKey = date.toString()
+            val monthPrefix = String.format(Locale.US, "%04d-%02d", month.year, month.monthValue)
             val yearPrefix = String.format(Locale.US, "%04d", year)
 
             val matchedDays = days.entries.filter { (key, _) ->
                 when (range) {
-                    StatsRange.TODAY -> key == todayKey
+                    StatsRange.TODAY -> key == dayKey
                     StatsRange.MONTH -> key.startsWith(monthPrefix)
                     StatsRange.YEAR -> key.startsWith(yearPrefix)
                     StatsRange.ALL -> true
@@ -397,13 +433,32 @@ object ListeningStats {
                 )
             }
 
-            val (chartTitle, peakSummary, bars) = buildChart(range, today, year, matchedDays, hourlyAgg)
+            val currentYm = YearMonth.from(today)
             val periodLabel = when (range) {
-                StatsRange.TODAY -> StatsRange.TODAY.label
-                StatsRange.MONTH -> StatsRange.MONTH.label
+                StatsRange.TODAY -> when {
+                    date == today -> StatsRange.TODAY.label
+                    date == today.minusDays(1) -> "昨日"
+                    date.year == today.year -> "${date.monthValue} 月 ${date.dayOfMonth} 日"
+                    else -> "${date.year} 年 ${date.monthValue} 月 ${date.dayOfMonth} 日"
+                }
+                StatsRange.MONTH -> when {
+                    month == currentYm -> StatsRange.MONTH.label
+                    month.year == today.year -> "${month.monthValue} 月"
+                    else -> "${month.year} 年 ${month.monthValue} 月"
+                }
                 StatsRange.YEAR -> if (year == today.year) StatsRange.YEAR.label else "${year} 年"
                 StatsRange.ALL -> StatsRange.ALL.label
             }
+            val (chartTitle, peakSummary, bars) = buildChart(
+                range = range,
+                today = today,
+                targetDate = date,
+                targetMonth = month,
+                targetYear = year,
+                periodLabel = periodLabel,
+                matchedDays = matchedDays,
+                hourlyAgg = hourlyAgg,
+            )
 
             return StatsSnapshot(
                 range = range,
@@ -455,7 +510,10 @@ object ListeningStats {
     private fun buildChart(
         range: StatsRange,
         today: LocalDate,
+        targetDate: LocalDate,
+        targetMonth: YearMonth,
         targetYear: Int,
+        periodLabel: String,
         matchedDays: List<Map.Entry<String, DayBucket>>,
         hourlyAgg: LongArray,
     ): Triple<String, String, List<ChartBar>> {
@@ -475,25 +533,30 @@ object ListeningStats {
                     "暂无时段记录"
                 }
                 val bars = buckets.mapIndexed { i, (lbl, ms) -> ChartBar(lbl, ms, i == peakIdx && maxMs > 0L) }
-                Triple("今日时段分布", summary, bars)
+                val title = if (targetDate == today) "今日时段分布" else "${periodLabel}时段分布"
+                Triple(title, summary, bars)
             }
             StatsRange.MONTH -> {
-                val ym = YearMonth.of(today.year, today.month)
                 val dayMap = matchedDays.associate { it.key to it.value.totalMs }
-                val raw = (1..ym.lengthOfMonth()).map { d ->
-                    val key = String.format(Locale.US, "%04d-%02d-%02d", today.year, today.monthValue, d)
-                    val lbl = if (d == 1 || d == 10 || d == 20 || d == ym.lengthOfMonth()) "$d" else ""
+                val raw = (1..targetMonth.lengthOfMonth()).map { d ->
+                    val key = String.format(Locale.US, "%04d-%02d-%02d", targetMonth.year, targetMonth.monthValue, d)
+                    val lbl = if (d == 1 || d == 10 || d == 20 || d == targetMonth.lengthOfMonth()) "$d" else ""
                     Triple(d, lbl, dayMap[key] ?: 0L)
                 }
                 val maxMs = raw.maxOfOrNull { it.third } ?: 0L
                 val peak = if (maxMs > 0L) raw.firstOrNull { it.third == maxMs } else null
                 val summary = if (peak != null) {
-                    "单日最高 ${today.monthValue}/${peak.first} · ${formatDurationCompact(maxMs)}"
+                    "单日最高 ${targetMonth.monthValue}/${peak.first} · ${formatDurationCompact(maxMs)}"
                 } else {
-                    "本月暂无记录"
+                    "${periodLabel}暂无记录"
                 }
                 val bars = raw.map { ChartBar(it.second, it.third, peak != null && it.first == peak.first) }
-                Triple("${today.monthValue} 月每日听歌", summary, bars)
+                val title = if (targetMonth.year == today.year) {
+                    "${targetMonth.monthValue} 月每日听歌"
+                } else {
+                    "${targetMonth.year} 年 ${targetMonth.monthValue} 月每日听歌"
+                }
+                Triple(title, summary, bars)
             }
             StatsRange.YEAR -> {
                 val monthTotals = LongArray(12)
