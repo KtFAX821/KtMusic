@@ -229,64 +229,25 @@ fun NowPlayingScreen(
                         onPick = { viewModel.playFromQueue(it) },
                         modifier = Modifier.fillMaxSize(),
                     )
-                    NowPlayingPanel.ARTWORK -> BoxWithConstraints(
-                        modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        // 这块槽位的高度是「余量」：上下都被拖动条、歌名、控件吃掉后可能比宽度还矮。
-                        // 按宽度撑满的正方形会比父容器更高，向下溢出压住歌名，所以取短边当边长，
-                        // 无论容器是竖屏、横屏还是被系统字体撑高，封面都装得下。
-                        val side = if (maxHeight.value.isFinite()) minOf(maxWidth, maxHeight) else maxWidth
-                        // 共享元素、进场缩放、圆角裁剪、缺图底色全部挂在外层容器上，位图节点只负责铺满。
-                        // 之前这些效果全叠在同一个节点上，缩放/裁剪/底色的绘制顺序会让抗锯齿边缘
-                        // 露出 surfaceVariant（浅色主题下是 0xFFF0F0F0），看起来就是封面外那圈白框。
-                        Box(
-                            modifier = Modifier
-                                .size(side)
-                                .then(sharedArtworkModifier(sharedScope, animatedScope))
-                                .graphicsLayer {
-                                    scaleX = coverScale
-                                    scaleY = coverScale
-                                    alpha = coverAlpha
-                                }
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant),
-                        ) {
-                            AsyncImage(
-                                model = song.artwork,
-                                contentDescription = null,
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Crop,
-                            )
-                        }
-                    }
+                    NowPlayingPanel.ARTWORK -> TrackArtworkPanel(
+                        song = song,
+                        viewModel = viewModel,
+                        sharedScope = sharedScope,
+                        animatedScope = animatedScope,
+                        coverScale = coverScale,
+                        coverAlpha = coverAlpha,
+                    )
                 }
                 }
             }
 
             Column(modifier = Modifier.padding(horizontal = 24.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = song.title,
-                            fontSize = 22.sp,
-                            lineHeight = 27.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = song.artist,
-                            fontSize = 16.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            // 点歌手名直接进歌手页（通过 ViewModel 的统一跳转请求）。
-                            modifier = Modifier.clickable {
-                                viewModel.openArtist(song.artists.firstOrNull()?.mid, song.artist)
-                            },
-                        )
-                    }
+                    TrackMetaColumn(
+                        song = song,
+                        viewModel = viewModel,
+                        modifier = Modifier.weight(1f),
+                    )
                     // 星星要反映真实状态：这首歌在我喜欢里就实心，否则空心。
                     val liked = viewModel.likedSongs.any { it.id == song.id }
                     IconButton(onClick = { viewModel.toggleLiked(song) }) {
