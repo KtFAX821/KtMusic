@@ -1,0 +1,1083 @@
+package com.neomusic.qq.ui
+
+import android.graphics.RuntimeShader
+import android.os.Build
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import java.time.LocalDate
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalHapticFeedback
+import kotlin.math.abs
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+
+@Composable
+fun StatsLibraryRow(onOpenStats: () -> Unit) {
+    LibraryRow(
+        icon = Icons.Rounded.BarChart,
+        title = ListeningStats.PAGE_TITLE,
+        onClick = onOpenStats,
+    )
+}
+
+@Composable
+fun ListeningStatsScreen(
+    viewModel: AppViewModel,
+    onBack: () -> Unit,
+) {
+    val currentYear = remember { LocalDate.now().year }
+    var selectedRange by remember { mutableStateOf(StatsRange.TODAY) }
+    var selectedYear by remember { mutableStateOf(currentYear) }
+    val revision = ListeningStats.revisionState.value
+    val selectableYears = remember(revision) { ListeningStats.selectableYears() }
+    val snapshot = remember(selectedRange, selectedYear, revision) {
+        ListeningStats.buildSnapshot(selectedRange, year = selectedYear)
+    }
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+        contentPadding = PaddingValues(bottom = ContentBottomInset),
+    ) {
+        // 顶部栏
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onBack) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "返回",
+                        tint = MaterialTheme.colorScheme.onBackground,
+                    )
+                }
+                Text(
+                    text = ListeningStats.PAGE_TITLE,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+            }
+        }
+
+        // 时间维度分段切换：今日 / 本月 / 今年(可选年份) / 全部
+        item {
+            Column(
+                modifier = Modifier.padding(horizontal = ScreenPadding, vertical = 6.dp),
+            ) {
+                RangeSelectorRow(
+                    selected = selectedRange,
+                    yearLabel = if (selectedYear == currentYear) StatsRange.YEAR.label else "${selectedYear}年",
+                    onSelect = { selectedRange = it },
+                )
+                AnimatedVisibility(visible = selectedRange == StatsRange.YEAR) {
+                    YearSelectorBar(
+                        selectedYear = selectedYear,
+                        currentYear = currentYear,
+                        years = selectableYears,
+                        onSelectYear = { selectedYear = it },
+                        modifier = Modifier.padding(top = 10.dp),
+                    )
+                }
+            }
+        }
+
+        // 核心听歌时长 + 相当于什么 + KPI 概览卡
+        item {
+            HeroStatsCard(
+                snapshot = snapshot,
+                modifier = Modifier.padding(horizontal = ScreenPadding, vertical = 10.dp),
+            )
+        }
+
+        if (snapshot.totalMs <= 0L) {
+            item {
+                StatsEmptyCard(
+                    rangeLabel = snapshot.periodLabel,
+                    modifier = Modifier.padding(horizontal = ScreenPadding, vertical = 12.dp),
+                )
+            }
+        } else {
+            // 听歌趋势柱状图
+            if (snapshot.chartBars.isNotEmpty()) {
+                item {
+                    TrendChartCard(
+                        title = snapshot.chartTitle,
+                        peakSummary = snapshot.peakSummary,
+                        bars = snapshot.chartBars,
+                        modifier = Modifier.padding(horizontal = ScreenPadding, vertical = 8.dp),
+                    )
+                }
+            }
+
+            // 最常听的歌曲 TOP 10
+            if (snapshot.topSongs.isNotEmpty()) {
+                item {
+                    StatsSectionTitle(
+                        title = "最常听的歌曲",
+                        subtitle = "TOP ${snapshot.topSongs.size}",
+                        modifier = Modifier.padding(
+                            start = ScreenPadding,
+                            end = ScreenPadding,
+                            top = 18.dp,
+                            bottom = 8.dp,
+                        ),
+                    )
+                }
+                val playableSongs = snapshot.topSongs.map { it.song }
+                itemsIndexed(snapshot.topSongs, key = { idx, item -> "song_${item.song.mid}_$idx" }) { idx, item ->
+                    TopSongRow(
+                        rank = idx + 1,
+                        item = item,
+                        onClick = { viewModel.play(playableSongs, idx) },
+                    )
+                }
+            }
+
+            // TOP 歌手 TOP 10
+            if (snapshot.topArtists.isNotEmpty()) {
+                item {
+                    StatsSectionTitle(
+                        title = "TOP 歌手",
+                        subtitle = "TOP ${snapshot.topArtists.size}",
+                        modifier = Modifier.padding(
+                            start = ScreenPadding,
+                            end = ScreenPadding,
+                            top = 20.dp,
+                            bottom = 8.dp,
+                        ),
+                    )
+                }
+                itemsIndexed(snapshot.topArtists, key = { idx, item -> "artist_${item.name}_$idx" }) { idx, item ->
+                    TopArtistRow(
+                        rank = idx + 1,
+                        item = item,
+                        onClick = {
+                            if (!item.mid.isNullOrBlank()) {
+                                viewModel.openArtist(item.mid, item.name)
+                            }
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+private object FluidCapsuleShader {
+    private const val AGSL_SOURCE = """
+        uniform float2 uSize;
+        uniform float uFocusX;
+        uniform float uPress;
+        uniform float uDensity;
+        half4 main(float2 p) {
+          float h = max(uSize.y, 1.0);
+          float w = max(uSize.x, h);
+          float r = h * 0.5;
+          float2 q = p - float2(w * 0.5, r);
+          float hs = max(w * 0.5 - r, 0.0);
+          float2 dv = float2(max(abs(q.x) - hs, 0.0), q.y);
+          float dist = length(dv) - r;
+          if (dist > 0.5) return half4(0.0);
+          float ny = clamp(p.y / h, 0.0, 1.0);
+          float ed = max(-dist, 0.0);
+          float px = max(uDensity, 1.0);
+          float rim = 1.0 - smoothstep(0.0, 1.35 * px, ed);
+          float topW = pow(1.0 - ny, 1.65);
+          float botW = pow(ny, 2.2) * 0.45;
+          float rimA = rim * (0.07 + 0.30 * topW + 0.14 * botW);
+          float topSheen = exp(-ny * 4.2) * 0.085;
+          float inner = 1.0 - smoothstep(0.0, 5.5 * px, ed);
+          float bevelA = inner * (0.045 * topW + 0.025 * botW);
+          float2 fp = float2(uFocusX * w, h * 0.46);
+          float2 fd = (p - fp) / float2(max(w * 0.17, r * 1.15), r * 1.08);
+          float spot = exp(-dot(fd, fd) * 1.65);
+          float spotA = spot * (0.065 + 0.115 * uPress);
+          float a = clamp(rimA + topSheen + bevelA + spotA, 0.0, 0.65);
+          half3 c = half3(0.95, 0.97, 1.0);
+          return half4(c * a, a);
+        }
+    """
+
+    @Volatile
+    private var cachedShader: Any? = null
+
+    fun draw(scope: DrawScope, focusX: Float, pressAmt: Float) {
+        val w = scope.size.width
+        val h = scope.size.height
+        if (w <= 0f || h <= 0f) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            try {
+                val shader = (cachedShader as? RuntimeShader)
+                    ?: RuntimeShader(AGSL_SOURCE).also { cachedShader = it }
+                shader.setFloatUniform("uSize", w, h)
+                shader.setFloatUniform("uFocusX", focusX.coerceIn(0.05f, 0.95f))
+                shader.setFloatUniform("uPress", pressAmt.coerceIn(0f, 1f))
+                shader.setFloatUniform("uDensity", scope.density.coerceAtLeast(1f))
+                scope.drawRect(brush = ShaderBrush(shader))
+                return
+            } catch (_: Throwable) {
+                // Fall back to radial spotlight on unsupported renderers
+            }
+        }
+        val cx = w * focusX.coerceIn(0.08f, 0.92f)
+        val cy = h * 0.46f
+        val radius = maxOf(w * 0.24f, h * 1.15f)
+        scope.drawRect(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    Color(0xFFF2F7FF).copy(alpha = 0.09f + 0.11f * pressAmt),
+                    Color.Transparent,
+                ),
+                center = Offset(cx, cy),
+                radius = radius.coerceAtLeast(1f),
+            ),
+        )
+    }
+}
+
+@Composable
+private fun RangeSelectorRow(
+    selected: StatsRange,
+    yearLabel: String,
+    onSelect: (StatsRange) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val ranges = StatsRange.entries
+    val count = ranges.size
+    val haptic = LocalHapticFeedback.current
+
+    var barWidthPx by remember { mutableStateOf(0f) }
+    var barHeightPx by remember { mutableStateOf(160f) }
+    var isTouching by remember { mutableStateOf(false) }
+    var hoveredIdx by remember { mutableStateOf(selected.ordinal) }
+    var fingerFocusX by remember { mutableStateOf((selected.ordinal + 0.5f) / count) }
+    var rawDragX by remember { mutableStateOf(0f) }
+    var rawDragY by remember { mutableStateOf(0f) }
+
+    val activeIdx = if (isTouching) hoveredIdx else selected.ordinal
+    val hRef = barHeightPx.coerceAtLeast(60f)
+
+    val targetSX = if (isTouching) {
+        1.018f + (abs(rawDragX) / hRef) * 0.24f - (abs(rawDragY) / hRef) * 0.15f
+    } else {
+        1f
+    }
+    val targetSY = if (isTouching) {
+        1.032f + (abs(rawDragY) / hRef) * 0.40f - (abs(rawDragX) / hRef) * 0.08f
+    } else {
+        1f
+    }
+
+    val barScaleX by animateFloatAsState(
+        targetValue = targetSX,
+        animationSpec = spring(dampingRatio = 0.45f, stiffness = 420f),
+        label = "statsFluidSX",
+    )
+    val barScaleY by animateFloatAsState(
+        targetValue = targetSY,
+        animationSpec = spring(dampingRatio = 0.45f, stiffness = 420f),
+        label = "statsFluidSY",
+    )
+    val transX by animateFloatAsState(
+        targetValue = if (isTouching) rawDragX else 0f,
+        animationSpec = spring(dampingRatio = 0.48f, stiffness = 400f),
+        label = "statsFluidTX",
+    )
+    val transY by animateFloatAsState(
+        targetValue = if (isTouching) rawDragY else 0f,
+        animationSpec = spring(dampingRatio = 0.48f, stiffness = 400f),
+        label = "statsFluidTY",
+    )
+    val focusX by animateFloatAsState(
+        targetValue = if (isTouching) fingerFocusX else (selected.ordinal + 0.5f) / count,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = 460f),
+        label = "statsFluidFocus",
+    )
+    val pressAmt by animateFloatAsState(
+        targetValue = if (isTouching) 1f else 0f,
+        animationSpec = tween(durationMillis = 160),
+        label = "statsFluidPress",
+    )
+
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val activeTextColor = if (isDark) Color.White else MaterialTheme.colorScheme.onSurface
+    val inactiveTextColor = if (isDark) {
+        Color.White.copy(alpha = 0.54f)
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+    }
+
+    GlassPanel(
+        backdrop = null,
+        shape = CapsuleShape,
+        tint = MaterialTheme.colorScheme.surface,
+        alpha = glassAlpha(light = 0.72f, dark = 0.22f),
+        modifier = modifier
+            .fillMaxWidth()
+            .height(52.dp)
+            .graphicsLayer {
+                scaleX = barScaleX
+                scaleY = barScaleY
+                translationX = transX
+                translationY = transY
+            }
+            .shadow(14.dp, CapsuleShape, clip = false)
+            .onSizeChanged {
+                barWidthPx = it.width.toFloat()
+                if (it.height > 0) barHeightPx = it.height.toFloat()
+            }
+            .pointerInput(ranges, selected) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val w = barWidthPx.coerceAtLeast(1f)
+                    val h = barHeightPx.coerceAtLeast(60f)
+                    val downX = down.position.x
+                    val downY = down.position.y
+
+                    isTouching = true
+                    rawDragX = 0f
+                    rawDragY = 0f
+                    var idx = ((downX / w).coerceIn(0f, 0.9999f) * count).toInt().coerceIn(0, count - 1)
+                    hoveredIdx = idx
+                    fingerFocusX = (downX / w).coerceIn(0.08f, 0.92f)
+
+                    var cancelled = false
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull() ?: break
+                        if (!change.pressed) break
+                        if (change.isConsumed) {
+                            cancelled = true
+                            break
+                        }
+                        val x = change.position.x
+                        val y = change.position.y
+                        val dx = x - downX
+                        val dy = y - downY
+                        rawDragX = (0.16f * h * dx) / (abs(dx) + 1.8f * h)
+                        rawDragY = if (dy < 0f) {
+                            (0.26f * h * dy) / (abs(dy) + 1.4f * h)
+                        } else {
+                            (0.14f * h * dy) / (abs(dy) + 1.65f * h)
+                        }
+                        fingerFocusX = (x / w).coerceIn(0.08f, 0.92f)
+                        val nextIdx = ((x / w).coerceIn(0f, 0.9999f) * count).toInt().coerceIn(0, count - 1)
+                        if (nextIdx != idx) {
+                            idx = nextIdx
+                            hoveredIdx = idx
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                    }
+
+                    isTouching = false
+                    rawDragX = 0f
+                    rawDragY = 0f
+                    if (!cancelled) {
+                        val chosen = ranges[hoveredIdx.coerceIn(0, count - 1)]
+                        if (chosen != selected) {
+                            onSelect(chosen)
+                        }
+                    }
+                }
+            },
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawWithContent {
+                    drawContent()
+                    FluidCapsuleShader.draw(this, focusX, pressAmt)
+                }
+                .padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ranges.forEachIndexed { idx, range ->
+                val isActive = idx == activeIdx
+                val itemScale by animateFloatAsState(
+                    targetValue = if (isActive) 1.12f else 1f,
+                    animationSpec = spring(dampingRatio = 0.38f, stiffness = 380f),
+                    label = "statsTabScale",
+                )
+                val labelColor by animateColorAsState(
+                    targetValue = if (isActive) activeTextColor else inactiveTextColor,
+                    animationSpec = tween(durationMillis = 160),
+                    label = "statsTabColor",
+                )
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .graphicsLayer {
+                            scaleX = itemScale
+                            scaleY = itemScale
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = if (range == StatsRange.YEAR) yearLabel else range.label,
+                        fontSize = 14.sp,
+                        fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
+                        color = labelColor,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun YearSelectorBar(
+    selectedYear: Int,
+    currentYear: Int,
+    years: List<Int>,
+    onSelectYear: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val haptic = LocalHapticFeedback.current
+    var menuExpanded by remember { mutableStateOf(false) }
+    val minYear = years.lastOrNull() ?: (currentYear - 5)
+    val maxYear = years.firstOrNull() ?: currentYear
+    val canPrev = selectedYear > minYear
+    val canNext = selectedYear < maxYear
+
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(42.dp),
+        shape = RoundedCornerShape(50),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            IconButton(
+                onClick = {
+                    if (canPrev) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSelectYear(selectedYear - 1)
+                    }
+                },
+                enabled = canPrev,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.ChevronLeft,
+                    contentDescription = "上一年",
+                    tint = if (canPrev) {
+                        MaterialTheme.colorScheme.onSurface
+                    } else {
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f)
+                    },
+                )
+            }
+
+            Box(contentAlignment = Alignment.Center) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .clickable { menuExpanded = true }
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = if (selectedYear == currentYear) "${selectedYear} 年 · 今年" else "${selectedYear} 年",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = "选择年份",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+
+                DropdownMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = { menuExpanded = false },
+                ) {
+                    for (yr in years) {
+                        val isSelected = yr == selectedYear
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = if (yr == currentYear) "${yr} 年（今年）" else "${yr} 年",
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (isSelected) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
+                                )
+                            },
+                            onClick = {
+                                menuExpanded = false
+                                if (yr != selectedYear) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSelectYear(yr)
+                                }
+                            },
+                        )
+                    }
+                }
+            }
+
+            IconButton(
+                onClick = {
+                    if (canNext) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSelectYear(selectedYear + 1)
+                    }
+                },
+                enabled = canNext,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.ChevronRight,
+                    contentDescription = "下一年",
+                    tint = if (canNext) {
+                        MaterialTheme.colorScheme.onSurface
+                    } else {
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f)
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeroStatsCard(
+    snapshot: StatsSnapshot,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+    ) {
+        Column(modifier = Modifier.padding(18.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Rounded.Headphones,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = "${snapshot.periodLabel}累计听歌",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = ListeningStats.formatDurationHero(snapshot.totalMs),
+                fontSize = 32.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Spacer(Modifier.height(14.dp))
+
+            // 播放次数 / 听过歌曲 / 听过歌手
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                MetricPill(
+                    value = "${snapshot.totalPlays}",
+                    label = "有效播放",
+                    modifier = Modifier.weight(1f),
+                )
+                MetricPill(
+                    value = "${snapshot.uniqueSongs}",
+                    label = "听过歌曲",
+                    modifier = Modifier.weight(1f),
+                )
+                MetricPill(
+                    value = "${snapshot.uniqueArtists}",
+                    label = "听过歌手",
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            if (snapshot.totalMs > 0L && snapshot.equivalents.isNotEmpty()) {
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    text = "相当于",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    for (eq in snapshot.equivalents) {
+                        Surface(
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Text(
+                                    text = eq.valueText,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = eq.label,
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MetricPill(
+    value: String,
+    label: String,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.65f),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                text = value,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = label,
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun TrendChartCard(
+    title: String,
+    peakSummary: String,
+    bars: List<ChartBar>,
+    modifier: Modifier = Modifier,
+) {
+    val maxMs = bars.maxOfOrNull { it.ms }?.coerceAtLeast(1L) ?: 1L
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = title,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = peakSummary,
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.height(14.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(104.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                for (bar in bars) {
+                    val frac = if (bar.ms <= 0L) 0.04f else (bar.ms.toFloat() / maxMs.toFloat()).coerceIn(0.08f, 1f)
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                        contentAlignment = Alignment.BottomCenter,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(0.75f)
+                                .fillMaxHeight(frac)
+                                .clip(RoundedCornerShape(topStart = 5.dp, topEnd = 5.dp))
+                                .background(
+                                    when {
+                                        bar.isPeak -> MaterialTheme.colorScheme.primary
+                                        bar.ms > 0L -> MaterialTheme.colorScheme.primary.copy(alpha = 0.42f)
+                                        else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+                                    },
+                                ),
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                for (bar in bars) {
+                    Text(
+                        text = bar.label,
+                        modifier = Modifier.weight(1f),
+                        fontSize = 9.sp,
+                        color = if (bar.isPeak) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatsSectionTitle(
+    title: String,
+    subtitle: String,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = title,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onBackground,
+        )
+        Text(
+            text = subtitle,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun TopSongRow(
+    rank: Int,
+    item: TopSongItem,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = ScreenPadding, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "$rank",
+            modifier = Modifier.width(26.dp),
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold,
+            color = if (rank <= 3) MaterialTheme.colorScheme.primary
+            else MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.width(8.dp))
+        Box(
+            modifier = Modifier
+                .size(46.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (!item.song.artwork.isNullOrBlank()) {
+                AsyncImage(
+                    model = item.song.artwork,
+                    contentDescription = item.song.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Rounded.MusicNote,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = item.song.title,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = item.song.artist,
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Column(horizontalAlignment = Alignment.End) {
+            Text(
+                text = "${item.plays} 次",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Text(
+                text = ListeningStats.formatDurationCompact(item.ms),
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun TopArtistRow(
+    rank: Int,
+    item: TopArtistItem,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = !item.mid.isNullOrBlank(), onClick = onClick)
+            .padding(horizontal = ScreenPadding, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "$rank",
+            modifier = Modifier.width(26.dp),
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold,
+            color = if (rank <= 3) MaterialTheme.colorScheme.primary
+            else MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.width(8.dp))
+        Box(
+            modifier = Modifier
+                .size(42.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Person,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp),
+            )
+            if (!item.artwork.isNullOrBlank()) {
+                AsyncImage(
+                    model = item.artwork,
+                    contentDescription = item.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = item.name,
+                    modifier = Modifier.weight(1f),
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "${item.plays} 次 · ${ListeningStats.formatDurationCompact(item.ms)}",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(item.ratio)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(
+                            if (rank <= 3) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
+                        ),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatsEmptyCard(
+    rangeLabel: String,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+    ) {
+        Column(
+            modifier = Modifier.padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.BarChart,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(36.dp),
+            )
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = "${rangeLabel}还没有听歌记录",
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "播放歌曲满 15 秒后，这里会自动累计时长、次数、趣味换算与 TOP 榜单。",
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}

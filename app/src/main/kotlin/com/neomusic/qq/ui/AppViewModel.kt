@@ -163,6 +163,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         CredentialRefresher.attachViewModel(this)
         val app = getApplication<Application>()
         RecentPlays.init(app)
+        ListeningStats.attach(this, app)
         LockScreenGuard.init(app)
         PlaybackMetrics.init(app)
         CdnRacer.warmUpAsync()

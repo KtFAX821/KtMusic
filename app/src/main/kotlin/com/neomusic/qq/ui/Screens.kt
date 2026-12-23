@@ -474,6 +474,7 @@ fun LibraryScreen(
     onOpenDownloads: () -> Unit,
     onOpenQueue: () -> Unit,
     onOpenRecent: () -> Unit = {},
+    onOpenStats: () -> Unit = {},
 ) {
     // 「我喜欢」卡片要用第一首歌的封面，所以进资料库时确保已拉过一遍喜欢列表。
     androidx.compose.runtime.LaunchedEffect(viewModel.credential) {
@@ -568,6 +569,7 @@ fun LibraryScreen(
 
         item { LibraryRow(Icons.AutoMirrored.Filled.QueueMusic, "播放列表") { onOpenQueue() } }
         item { RecentLibraryRow(onOpenRecent = onOpenRecent) }
+        item { StatsLibraryRow(onOpenStats = onOpenStats) }
         item { LibraryRow(Icons.Default.Person, "艺人") { onOpenArtists() } }
         item { LibraryRow(Icons.Default.Album, "专辑") { onOpenLocal() } }
         item { LibraryRow(Icons.Default.MusicNote, "歌曲") { onOpenLocal() } }
@@ -610,6 +612,10 @@ fun LibraryScreen(
 @Composable
 fun LibrarySectionScreen(viewModel: AppViewModel, destination: Destination.LibraryPage) {
     val back = backAction()
+    if (destination.title == ListeningStats.PAGE_TITLE) {
+        ListeningStatsScreen(viewModel = viewModel, onBack = { back?.invoke() })
+        return
+    }
     if (destination.title == RecentPlays.PAGE_TITLE) {
         RecentPlaysScreen(
             viewModel = viewModel,
