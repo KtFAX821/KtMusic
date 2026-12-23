@@ -391,32 +391,8 @@ class QQMusicDiscovery(private val api: QQMusicApi) {
         return rows.mapNotNull { parseSong(it) }
     }
 
-    suspend fun artistAlbums(mid: String, page: Int, cred: QQCredential?): List<Album> {
-        val body = http.postJson(QQMusicApi.MUSICU, musicuEnvelope(
-            "singerAlbum", "music.web_singer_info_svr", "get_singer_album",
-            buildJsonObject {
-                put("singermid", mid)
-                put("order", "time")
-                put("begin", (page - 1) * 20)
-                put("num", 20)
-                put("exstatus", 1)
-            },
-            cred,
-        ), cred)
-        val rows = body.obj()?.obj("singerAlbum")?.obj("data")?.arr("list")?.objects().orEmpty()
-        return rows.mapNotNull { row ->
-            val albumMid = row.str("albumMID") ?: row.str("album_mid") ?: return@mapNotNull null
-            Album(
-                id = row.long("albumID") ?: row.long("album_id") ?: 0,
-                mid = albumMid,
-                title = row.str("albumName") ?: row.str("album_name").orEmpty(),
-                artist = row.str("singer_name") ?: row.str("singerName").orEmpty(),
-                artwork = albumArtwork(albumMid),
-                publishDate = row.str("publish_date") ?: row.str("pub_time"),
-                trackCount = row.int("song_count") ?: row.int("songnum") ?: 0,
-            )
-        }
-    }
+    suspend fun artistAlbums(mid: String, page: Int, cred: QQCredential?): List<Album> =
+        ArtistAlbumFetcher.fetchAlbums(this, http, QQMusicApi.MUSICU, mid, page, cred)
 
     suspend fun album(mid: String, cred: QQCredential?): AlbumDetail {
         val body = http.getJson(
