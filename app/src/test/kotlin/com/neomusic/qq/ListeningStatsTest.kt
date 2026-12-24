@@ -3,8 +3,12 @@ package com.neomusic.qq
 import com.neomusic.qq.data.qq.ArtistRef
 import com.neomusic.qq.data.qq.Song
 import com.neomusic.qq.ui.ListeningStats
+import com.neomusic.qq.ui.StatsImportMode
 import com.neomusic.qq.ui.StatsRange
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -214,5 +218,91 @@ class ListeningStatsTest {
 
         assertTrue(ListeningStats.selectableDates(today).contains(LocalDate.of(2026, 6, 18)))
         assertTrue(ListeningStats.selectableMonths(today).contains(YearMonth.of(2026, 6)))
+    }
+
+    @Test
+    fun `parses backup preview and rejects invalid json`() {
+        val s = song("BK1", "Backup Song", "Artist B")
+        val day = LocalDate.of(2026, 12, 24)
+        var t = 40_000_000L
+        for (i in 0 until 20) {
+            ListeningStats.recordTick(true, s, i * 1_000L, t, day, 18)
+            t += 1_000L
+        }
+        val exported = ListeningStats.exportJson()
+        val preview = ListeningStats.parseBackupPreview(exported)
+        assertNotNull(preview)
+        assertEquals(1, preview!!.dayCount)
+        assertEquals(20_000L, preview.totalMs)
+        assertEquals(1, preview.totalPlays)
+        assertEquals(1, preview.songCount)
+        assertEquals("2026-12-24", preview.firstDay)
+        assertEquals("2026-12-24", preview.lastDay)
+
+        assertNull(ListeningStats.parseBackupPreview("not valid json"))
+        assertNull(ListeningStats.parseBackupPreview("{\"v\": 1}"))
+    }
+
+    @Test
+    fun `smart merge import is idempotent and combines cross-day records`() {
+        val oldSong = song("OLD1", "Old App Song", "Artist Old")
+        val newSong = song("NEW1", "New App Song", "Artist New")
+        val d1 = LocalDate.of(2026, 12, 20)
+        val d2 = LocalDate.of(2026, 12, 24)
+
+        var t = 50_000_000L
+        for (i in 0 until 20) {
+            ListeningStats.recordTick(true, oldSong, i * 1_000L, t, d1, 14)
+            t += 1_000L
+        }
+        val oldBackup = ListeningStats.exportJson()
+
+        // Simulate fresh install under a new package name with a new song on d2
+        ListeningStats.resetForTest()
+        for (i in 0 until 18) {
+            ListeningStats.recordTick(true, newSong, i * 1_000L, t, d2, 21)
+            t += 1_000L
+        }
+
+        // Import the same backup twice -> must NOT double counts
+        assertTrue(ListeningStats.importFromJson(oldBackup, StatsImportMode.SMART_MERGE))
+        assertTrue(ListeningStats.importFromJson(oldBackup, StatsImportMode.SMART_MERGE))
+
+        val allSnap = ListeningStats.buildSnapshot(StatsRange.ALL, d2)
+        assertEquals(38_000L, allSnap.totalMs)
+        assertEquals(2, allSnap.totalPlays)
+        assertEquals(2, allSnap.uniqueSongs)
+        assertEquals(2, allSnap.activeDays)
+    }
+
+    @Test
+    fun `replace import overwrites existing data and invalid json preserves state`() {
+        val s1 = song("R1", "Original", "Artist 1")
+        val s2 = song("R2", "Backup", "Artist 2")
+        val day = LocalDate.of(2026, 12, 24)
+
+        var t = 60_000_000L
+        for (i in 0 until 25) {
+            ListeningStats.recordTick(true, s2, i * 1_000L, t, day, 12)
+            t += 1_000L
+        }
+        val backupJson = ListeningStats.exportJson()
+
+        ListeningStats.resetForTest()
+        for (i in 0 until 16) {
+            ListeningStats.recordTick(true, s1, i * 1_000L, t, day, 9)
+            t += 1_000L
+        }
+
+        // Invalid import must fail and leave s1 intact
+        assertFalse(ListeningStats.importFromJson("corrupted", StatsImportMode.REPLACE))
+        assertEquals("R1", ListeningStats.buildSnapshot(StatsRange.TODAY, day).topSongs.single().song.mid)
+
+        // Valid REPLACE import must completely replace s1 with s2
+        assertTrue(ListeningStats.importFromJson(backupJson, StatsImportMode.REPLACE))
+        val snap = ListeningStats.buildSnapshot(StatsRange.TODAY, day)
+        assertEquals(25_000L, snap.totalMs)
+        assertEquals(1, snap.totalPlays)
+        assertEquals("R2", snap.topSongs.single().song.mid)
     }
 }

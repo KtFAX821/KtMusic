@@ -1,6 +1,7 @@
 package com.neomusic.qq.ui
 
 import android.app.Application
+import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.MutableState
@@ -147,6 +148,9 @@ object ListeningStats {
     private var storeFile: File? = null
 
     @Volatile
+    private var appContext: Context? = null
+
+    @Volatile
     private var attached = false
 
     @Volatile
@@ -185,7 +189,9 @@ object ListeningStats {
         viewModelRef = viewModel
         if (attached) return
         attached = true
+        appContext = app.applicationContext
         storeFile = File(app.filesDir, "listening_stats.json")
+        ListeningStatsBackup.init(app.applicationContext)
         ioExecutor.execute {
             val raw = loadRawFromDisk()
             if (!raw.isNullOrBlank()) {
@@ -634,6 +640,172 @@ object ListeningStats {
         }
     }
 
+    fun exportJson(): String = synchronized(lock) {
+        serializeToJson()
+    }
+
+    fun parseBackupPreview(raw: String): StatsBackupPreview? {
+        if (raw.isBlank()) return null
+        return runCatching {
+            val root = Json.parseToJsonElement(raw).jsonObject
+            val daysObj = root["days"] as? JsonObject ?: return null
+            var totalMs = 0L
+            var totalPlays = 0
+            var activeDayCount = 0
+            val songMids = LinkedHashSet<String>()
+            var firstDay: String? = null
+            var lastDay: String? = null
+
+            for ((dayKey, el) in daysObj) {
+                val o = el as? JsonObject ?: continue
+                val dMs = (o["ms"]?.jsonPrimitive?.longOrNull ?: 0L).coerceAtLeast(0L)
+                val dPlays = (o["p"]?.jsonPrimitive?.intOrNull ?: 0).coerceAtLeast(0)
+                totalMs += dMs
+                totalPlays += dPlays
+                if (dMs > 0L || dPlays > 0) {
+                    activeDayCount += 1
+                    if (firstDay == null || dayKey < firstDay) firstDay = dayKey
+                    if (lastDay == null || dayKey > lastDay) lastDay = dayKey
+                }
+                val sObj = o["s"] as? JsonObject
+                if (sObj != null) {
+                    for (mid in sObj.keys) {
+                        if (mid.isNotBlank()) songMids.add(mid)
+                    }
+                }
+            }
+
+            val metaObj = root["meta"] as? JsonObject
+            if (metaObj != null && songMids.isEmpty()) {
+                for (mid in metaObj.keys) {
+                    if (mid.isNotBlank()) songMids.add(mid)
+                }
+            }
+
+            StatsBackupPreview(
+                dayCount = activeDayCount,
+                totalMs = totalMs,
+                totalPlays = totalPlays,
+                songCount = songMids.size,
+                firstDay = firstDay,
+                lastDay = lastDay,
+                rawJson = raw,
+            )
+        }.getOrNull()
+    }
+
+    fun importFromJson(
+        raw: String,
+        mode: StatsImportMode = StatsImportMode.SMART_MERGE,
+    ): Boolean {
+        if (parseBackupPreview(raw) == null) return false
+        val root = runCatching { Json.parseToJsonElement(raw).jsonObject }.getOrNull() ?: return false
+        val payload = synchronized(lock) {
+            when (mode) {
+                StatsImportMode.REPLACE -> {
+                    songMeta.clear()
+                    days.clear()
+                    mergeFromJson(raw)
+                }
+                StatsImportMode.SMART_MERGE -> {
+                    smartMergeRoot(root)
+                }
+            }
+            dirty = false
+            ticksSinceSave = 0
+            serializeToJson()
+        }
+        persistAsync(payload)
+        bumpRevisionOnMain()
+        return true
+    }
+
+    private fun smartMergeRoot(root: JsonObject) {
+        val metaObj = root["meta"] as? JsonObject
+        if (metaObj != null) {
+            for ((mid, el) in metaObj) {
+                if (mid.isBlank()) continue
+                val o = el as? JsonObject ?: continue
+                val incoming = SongMeta(
+                    id = o["id"]?.jsonPrimitive?.longOrNull ?: 0L,
+                    mid = mid,
+                    title = o["t"]?.jsonPrimitive?.content.orEmpty(),
+                    artist = o["a"]?.jsonPrimitive?.content.orEmpty(),
+                    artistMid = o["am"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() },
+                    albumMid = o["alM"]?.jsonPrimitive?.content.orEmpty(),
+                    albumName = o["alN"]?.jsonPrimitive?.content.orEmpty(),
+                    mediaMid = o["mm"]?.jsonPrimitive?.content.orEmpty(),
+                    durationMs = o["d"]?.jsonPrimitive?.longOrNull ?: 0L,
+                )
+                val existing = songMeta[mid]
+                if (existing == null) {
+                    songMeta[mid] = incoming
+                } else {
+                    songMeta[mid] = existing.copy(
+                        id = if (existing.id != 0L) existing.id else incoming.id,
+                        title = existing.title.ifBlank { incoming.title },
+                        artist = existing.artist.ifBlank { incoming.artist },
+                        artistMid = existing.artistMid ?: incoming.artistMid,
+                        albumMid = existing.albumMid.ifBlank { incoming.albumMid },
+                        albumName = existing.albumName.ifBlank { incoming.albumName },
+                        mediaMid = existing.mediaMid.ifBlank { incoming.mediaMid },
+                        durationMs = maxOf(existing.durationMs, incoming.durationMs),
+                    )
+                }
+            }
+        }
+
+        val daysObj = root["days"] as? JsonObject ?: return
+        for ((dayKey, el) in daysObj) {
+            val o = el as? JsonObject ?: continue
+            val isNewDay = dayKey !in days
+            val bucket = days.getOrPut(dayKey) { DayBucket() }
+            val inMs = (o["ms"]?.jsonPrimitive?.longOrNull ?: 0L).coerceAtLeast(0L)
+            val inPlays = (o["p"]?.jsonPrimitive?.intOrNull ?: 0).coerceAtLeast(0)
+
+            val hArr = o["h"] as? JsonArray
+            if (hArr != null) {
+                val len = minOf(24, hArr.size)
+                for (h in 0 until len) {
+                    val v = (hArr[h].jsonPrimitive.longOrNull ?: 0L).coerceAtLeast(0L)
+                    bucket.hourlyMs[h] = if (isNewDay) v else maxOf(bucket.hourlyMs[h], v)
+                }
+            }
+
+            val sObj = o["s"] as? JsonObject
+            if (sObj != null) {
+                for ((mid, sel) in sObj) {
+                    val so = sel as? JsonObject ?: continue
+                    val sms = (so["ms"]?.jsonPrimitive?.longOrNull ?: 0L).coerceAtLeast(0L)
+                    val sp = (so["p"]?.jsonPrimitive?.intOrNull ?: 0).coerceAtLeast(0)
+                    val c = bucket.songs.getOrPut(mid) { Counter() }
+                    c.ms = if (isNewDay) sms else maxOf(c.ms, sms)
+                    c.plays = if (isNewDay) sp else maxOf(c.plays, sp)
+                }
+            }
+
+            val aObj = o["a"] as? JsonObject
+            if (aObj != null) {
+                for ((name, ael) in aObj) {
+                    val ao = ael as? JsonObject ?: continue
+                    val mid = ao["m"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
+                    val ams = (ao["ms"]?.jsonPrimitive?.longOrNull ?: 0L).coerceAtLeast(0L)
+                    val ap = (ao["p"]?.jsonPrimitive?.intOrNull ?: 0).coerceAtLeast(0)
+                    val c = bucket.artists.getOrPut(name) { ArtistCounter(mid = mid) }
+                    if (c.mid.isNullOrBlank() && mid != null) c.mid = mid
+                    c.ms = if (isNewDay) ams else maxOf(c.ms, ams)
+                    c.plays = if (isNewDay) ap else maxOf(c.plays, ap)
+                }
+            }
+
+            val hourlySum = bucket.hourlyMs.sum()
+            val songMsSum = bucket.songs.values.sumOf { it.ms }
+            val songPlaysSum = bucket.songs.values.sumOf { it.plays }
+            bucket.totalMs = maxOf(bucket.totalMs, inMs, hourlySum, songMsSum)
+            bucket.totalPlays = maxOf(bucket.totalPlays, inPlays, songPlaysSum)
+        }
+    }
+
     internal fun serializeToJson(): String {
         val root = buildJsonObject {
             put("v", 1)
@@ -757,14 +929,23 @@ object ListeningStats {
     }
 
     private fun persistAsync(payload: String) {
-        val target = storeFile ?: return
+        val target = storeFile
+        val ctx = appContext
+        if (target == null && ctx == null) return
         ioExecutor.execute {
-            runCatching {
-                val tmp = File(target.parentFile, "${target.name}.tmp")
-                tmp.writeText(payload, Charsets.UTF_8)
-                if (!tmp.renameTo(target)) {
-                    target.writeText(payload, Charsets.UTF_8)
-                    tmp.delete()
+            if (target != null) {
+                runCatching {
+                    val tmp = File(target.parentFile, "${target.name}.tmp")
+                    tmp.writeText(payload, Charsets.UTF_8)
+                    if (!tmp.renameTo(target)) {
+                        target.writeText(payload, Charsets.UTF_8)
+                        tmp.delete()
+                    }
+                }
+            }
+            if (ctx != null) {
+                runCatching {
+                    ListeningStatsBackup.mirrorPayloadIfBound(ctx, payload)
                 }
             }
         }

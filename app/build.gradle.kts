@@ -20,8 +20,8 @@ android {
         applicationId = "cn.ktfax821.ktmusic"
         minSdk = 26
         targetSdk = 35
-        versionCode = 226
-        versionName = "4.4.7"
+        versionCode = 227
+        versionName = "4.4.8"
     }
 
     buildFeatures {
@@ -40,13 +40,25 @@ android {
 
     signingConfigs {
         create("release") {
-            val storePath = localProps.getProperty("KT_STORE_FILE")?.trim().orEmpty()
-            if (storePath.isNotEmpty() && rootProject.file(storePath).exists()) {
-                storeFile = rootProject.file(storePath)
-                storePassword = localProps.getProperty("KT_STORE_PASSWORD", "")
-                keyAlias = localProps.getProperty("KT_KEY_ALIAS", "")
-                keyPassword = localProps.getProperty("KT_KEY_PASSWORD", "")
+            val storePath = (localProps.getProperty("KT_STORE_FILE")
+                ?: System.getenv("KT_STORE_FILE")
+                ?: "ktmusic-new.jks").trim()
+            val candidateFile = if (storePath.isNotEmpty()) rootProject.file(storePath) else null
+            if (candidateFile != null && candidateFile.exists()) {
+                storeFile = candidateFile
+                storePassword = localProps.getProperty("KT_STORE_PASSWORD")
+                    ?: System.getenv("KT_STORE_PASSWORD")
+                    ?: ""
+                keyAlias = localProps.getProperty("KT_KEY_ALIAS")
+                    ?: System.getenv("KT_KEY_ALIAS")
+                    ?: ""
+                keyPassword = localProps.getProperty("KT_KEY_PASSWORD")
+                    ?: System.getenv("KT_KEY_PASSWORD")
+                    ?: ""
             }
+            enableV1Signing = true
+            enableV2Signing = true
+            enableV3Signing = true
         }
     }
 

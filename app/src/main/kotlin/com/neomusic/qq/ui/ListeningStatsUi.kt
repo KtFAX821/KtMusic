@@ -2,6 +2,25 @@ package com.neomusic.qq.ui
 
 import android.graphics.RuntimeShader
 import android.os.Build
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.LinkOff
+import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.Upload
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -116,6 +135,62 @@ fun ListeningStatsScreen(
             year = selectedYear,
         )
     }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val syncStatus = ListeningStatsBackup.statusState.value
+    var showBackupDialog by remember { mutableStateOf(false) }
+    var pendingImportPreview by remember { mutableStateOf<StatsBackupPreview?>(null) }
+    var pendingImportTitle by remember { mutableStateOf("恢复听歌数据") }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val res = withContext(Dispatchers.IO) {
+                ListeningStatsBackup.exportToUri(context, uri)
+            }
+            Toast.makeText(context, res.message, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val res = withContext(Dispatchers.IO) {
+                ListeningStatsBackup.readPreviewFromUri(context, uri)
+            }
+            res.onSuccess { preview ->
+                pendingImportTitle = "从备份文件恢复"
+                pendingImportPreview = preview
+            }.onFailure { err ->
+                Toast.makeText(
+                    context,
+                    err.message ?: "读取备份文件失败",
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
+    }
+
+    val bindFolderLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree(),
+    ) { treeUri ->
+        if (treeUri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val (res, existingPreview) = withContext(Dispatchers.IO) {
+                ListeningStatsBackup.bindSyncFolder(context, treeUri)
+            }
+            Toast.makeText(context, res.message, Toast.LENGTH_SHORT).show()
+            if (existingPreview != null) {
+                showBackupDialog = false
+                pendingImportTitle = "检测到目录已有备份"
+                pendingImportPreview = existingPreview
+            }
+        }
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -141,10 +216,50 @@ fun ListeningStatsScreen(
                 }
                 Text(
                     text = ListeningStats.PAGE_TITLE,
+                    modifier = Modifier.weight(1f),
                     fontSize = 22.sp,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onBackground,
                 )
+                Surface(
+                    modifier = Modifier
+                        .padding(end = 10.dp)
+                        .clip(RoundedCornerShape(50))
+                        .clickable { showBackupDialog = true },
+                    shape = RoundedCornerShape(50),
+                    color = if (syncStatus.isBound && syncStatus.lastError == null) {
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                    },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = if (syncStatus.isBound) Icons.Rounded.Sync else Icons.Rounded.Save,
+                            contentDescription = "本地备份与同步",
+                            tint = if (syncStatus.isBound && syncStatus.lastError == null) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            text = if (syncStatus.isBound) "已同步" else "本地备份",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (syncStatus.isBound && syncStatus.lastError == null) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                        )
+                    }
+                }
             }
         }
 
@@ -342,6 +457,128 @@ fun ListeningStatsScreen(
                 }
             }
         }
+
+        // 本地存储与跨版本同步卡片（换包名/重装后空状态也直接可见）
+        item {
+            LocalBackupSummaryCard(
+                status = syncStatus,
+                onBindFolder = { bindFolderLauncher.launch(null) },
+                onSyncNow = {
+                    scope.launch {
+                        val res = withContext(Dispatchers.IO) {
+                            ListeningStatsBackup.syncNowToBoundFolder(context)
+                        }
+                        Toast.makeText(context, res.message, Toast.LENGTH_SHORT).show()
+                    }
+                },
+                onRestoreFromFolder = {
+                    scope.launch {
+                        val res = withContext(Dispatchers.IO) {
+                            ListeningStatsBackup.readPreviewFromBoundFolder(context)
+                        }
+                        res.onSuccess { preview ->
+                            pendingImportTitle = "从同步目录恢复"
+                            pendingImportPreview = preview
+                        }.onFailure { err ->
+                            Toast.makeText(
+                                context,
+                                err.message ?: "读取目录备份失败",
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                    }
+                },
+                onExportFile = {
+                    exportLauncher.launch(ListeningStatsBackup.suggestedExportFileName(today))
+                },
+                onImportFile = {
+                    importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                },
+                onManage = { showBackupDialog = true },
+                modifier = Modifier.padding(
+                    start = ScreenPadding,
+                    end = ScreenPadding,
+                    top = 20.dp,
+                    bottom = 8.dp,
+                ),
+            )
+        }
+    }
+
+    if (showBackupDialog) {
+        LocalBackupManageDialog(
+            status = syncStatus,
+            onDismiss = { showBackupDialog = false },
+            onBindFolder = {
+                showBackupDialog = false
+                bindFolderLauncher.launch(null)
+            },
+            onUnbindFolder = {
+                ListeningStatsBackup.unbindSyncFolder(context)
+                Toast.makeText(context, "已解除本地同步目录绑定", Toast.LENGTH_SHORT).show()
+            },
+            onSyncNow = {
+                scope.launch {
+                    val res = withContext(Dispatchers.IO) {
+                        ListeningStatsBackup.syncNowToBoundFolder(context)
+                    }
+                    Toast.makeText(context, res.message, Toast.LENGTH_SHORT).show()
+                }
+            },
+            onRestoreFromFolder = {
+                showBackupDialog = false
+                scope.launch {
+                    val res = withContext(Dispatchers.IO) {
+                        ListeningStatsBackup.readPreviewFromBoundFolder(context)
+                    }
+                    res.onSuccess { preview ->
+                        pendingImportTitle = "从同步目录恢复"
+                        pendingImportPreview = preview
+                    }.onFailure { err ->
+                        Toast.makeText(
+                            context,
+                            err.message ?: "读取目录备份失败",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                }
+            },
+            onExportFile = {
+                showBackupDialog = false
+                exportLauncher.launch(ListeningStatsBackup.suggestedExportFileName(today))
+            },
+            onImportFile = {
+                showBackupDialog = false
+                importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+            },
+        )
+    }
+
+    val previewToConfirm = pendingImportPreview
+    if (previewToConfirm != null) {
+        ImportPreviewDialog(
+            title = pendingImportTitle,
+            preview = previewToConfirm,
+            onDismiss = { pendingImportPreview = null },
+            onConfirm = { mode ->
+                pendingImportPreview = null
+                scope.launch {
+                    val ok = withContext(Dispatchers.IO) {
+                        ListeningStats.importFromJson(previewToConfirm.rawJson, mode)
+                    }
+                    val msg = if (ok) {
+                        if (mode == StatsImportMode.SMART_MERGE) {
+                            "已智能合并听歌数据"
+                        } else {
+                            "已覆盖恢复听歌数据"
+                        }
+                    } else {
+                        "恢复失败：备份文件格式无效"
+                    }
+                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                }
+            },
+        )
     }
 }
 
@@ -1197,4 +1434,378 @@ private fun StatsEmptyCard(
             )
         }
     }
+}
+
+
+@Composable
+private fun LocalBackupSummaryCard(
+    status: LocalSyncStatus,
+    onBindFolder: () -> Unit,
+    onSyncNow: () -> Unit,
+    onRestoreFromFolder: () -> Unit,
+    onExportFile: () -> Unit,
+    onImportFile: () -> Unit,
+    onManage: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Rounded.FolderOpen,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "本地存储与跨版本同步",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+                Text(
+                    text = "管理",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onManage)
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+            }
+
+            Spacer(Modifier.height(6.dp))
+
+            if (status.isBound) {
+                Text(
+                    text = "同步目录：${status.folderDisplayName ?: "已绑定"}",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = if (!status.lastError.isNullOrBlank()) {
+                        "状态异常：${status.lastError}"
+                    } else {
+                        "上次同步：${ListeningStatsBackup.formatSyncTimestamp(status.lastSyncAtMs)} · 卸载或更换包名/签名不丢失"
+                    },
+                    fontSize = 11.sp,
+                    color = if (!status.lastError.isNullOrBlank()) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FilledTonalButton(
+                        onClick = onSyncNow,
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Sync,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text("立即同步", fontSize = 12.sp, maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = onRestoreFromFolder,
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Download,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text("从目录恢复", fontSize = 12.sp, maxLines = 1)
+                    }
+                }
+            } else {
+                Text(
+                    text = "绑定本地目录后会自动同步 ${ListeningStatsBackup.SYNC_FILE_NAME}，卸载软件或更换不同包名/签名的版本时可直接同步恢复。",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    lineHeight = 17.sp,
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FilledTonalButton(
+                        onClick = onBindFolder,
+                        modifier = Modifier.weight(1.2f),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.FolderOpen,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text("绑定目录", fontSize = 12.sp, maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = onImportFile,
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Download,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text("导入", fontSize = 12.sp, maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = onExportFile,
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Upload,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text("导出", fontSize = 12.sp, maxLines = 1)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LocalBackupManageDialog(
+    status: LocalSyncStatus,
+    onDismiss: () -> Unit,
+    onBindFolder: () -> Unit,
+    onUnbindFolder: () -> Unit,
+    onSyncNow: () -> Unit,
+    onRestoreFromFolder: () -> Unit,
+    onExportFile: () -> Unit,
+    onImportFile: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = "听歌数据本地备份与同步",
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "通过系统目录绑定或 JSON 备份文件保存在手机本地存储中，卸载应用、更换包名或更换签名后均可无损同步恢复。",
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    lineHeight = 18.sp,
+                )
+
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Text(
+                            text = if (status.isBound) {
+                                "已绑定：${status.folderDisplayName ?: "本地目录"}"
+                            } else {
+                                "未绑定自动同步目录"
+                            },
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            text = when {
+                                !status.isBound -> "绑定后每次听歌数据保存时会自动同步写入 ${ListeningStatsBackup.SYNC_FILE_NAME}。"
+                                !status.lastError.isNullOrBlank() -> "上次同步异常：${status.lastError}"
+                                else -> "上次同步：${ListeningStatsBackup.formatSyncTimestamp(status.lastSyncAtMs)}"
+                            },
+                            fontSize = 11.sp,
+                            color = if (!status.lastError.isNullOrBlank()) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
+                    }
+                }
+
+                Button(
+                    onClick = onBindFolder,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (status.isBound) "更换本地同步目录" else "绑定本地同步目录")
+                }
+
+                if (status.isBound) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        FilledTonalButton(
+                            onClick = onSyncNow,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("立即同步", fontSize = 12.sp)
+                        }
+                        FilledTonalButton(
+                            onClick = onRestoreFromFolder,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("目录恢复", fontSize = 12.sp)
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = onUnbindFolder,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(Icons.Rounded.LinkOff, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("解除目录绑定（不删除已备份文件）", fontSize = 12.sp)
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = onExportFile,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(Icons.Rounded.Upload, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("导出文件", fontSize = 12.sp)
+                    }
+                    OutlinedButton(
+                        onClick = onImportFile,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("导入文件", fontSize = 12.sp)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("关闭")
+            }
+        },
+    )
+}
+
+@Composable
+private fun ImportPreviewDialog(
+    title: String,
+    preview: StatsBackupPreview,
+    onDismiss: () -> Unit,
+    onConfirm: (StatsImportMode) -> Unit,
+) {
+    val rangeText = when {
+        preview.firstDay != null && preview.lastDay != null && preview.firstDay != preview.lastDay ->
+            "${preview.firstDay} 至 ${preview.lastDay}"
+        preview.firstDay != null -> preview.firstDay
+        else -> "无活跃日期"
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = title,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = "累计时长：${ListeningStats.formatDurationHero(preview.totalMs)}",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = "有效播放：${preview.totalPlays} 次 · 歌曲：${preview.songCount} 首 · 活跃天数：${preview.dayCount} 天",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = "记录区间：$rangeText",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                Text(
+                    text = "• 智能合并（推荐）：保留本地与备份的较高记录，重复同步不会叠加翻倍。\n• 完全覆盖：清空当前设备记录，完全替换为该备份。",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    lineHeight = 17.sp,
+                )
+            }
+        },
+        confirmButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedButton(onClick = { onConfirm(StatsImportMode.REPLACE) }) {
+                    Text("完全覆盖", fontSize = 12.sp)
+                }
+                Button(onClick = { onConfirm(StatsImportMode.SMART_MERGE) }) {
+                    Text("智能合并", fontSize = 12.sp)
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("取消")
+            }
+        },
+    )
 }
