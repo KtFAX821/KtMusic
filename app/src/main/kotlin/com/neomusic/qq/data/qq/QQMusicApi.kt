@@ -58,57 +58,12 @@ class QQMusicApi(
      * 账号类接口（收藏歌单 `PlaylistFavRead/CgiGetPlaylistFavInfo`）要求的是这个串，
      * 而不是数字 uin。登录不一定给，所以单独查一次并落盘。
      */
-    suspend fun fetchEncryptUin(cred: QQCredential): String? {
-        val payload = buildJsonObject {
-            put("comm", writeComm(cred))
-            put("req_0", buildJsonObject {
-                put("module", "music.UserInfo.userInfoServer")
-                put("method", "GetLoginUserInfo")
-                put("param", buildJsonObject { put("uin", cred.uin) })
-            })
-        }.toString()
-        val body = runCatching { http.postJson(MUSICU, payload, writeCred(cred)) }.getOrNull() ?: return null
-        android.util.Log.d("QQEncryptUin", body.toString().take(300))
-        val text = body.toString()
-        return Regex(""""encryptUin"\s*:\s*"([^"]+)"""").find(text)?.groupValues?.get(1)
-            ?: Regex(""""encrypt_uin"\s*:\s*"([^"]+)"""").find(text)?.groupValues?.get(1)
-    }
+    suspend fun fetchEncryptUin(cred: QQCredential): String? =
+        ArtistAlbumSync.resolveEncryptUin(http, cred).takeIf { it.isNotEmpty() }
 
-    /** 收藏的歌单（新接口）：`v_list` 里每条带 dirId / dirName / bigpicUrl / songNum。 */
-    suspend fun collectedPlaylistsViaFav(cred: QQCredential): List<Playlist> {
-        val uin = cred.encryptUin.ifEmpty { fetchEncryptUin(cred).orEmpty() }
-        if (uin.isEmpty()) {
-            android.util.Log.w("QQPlaylists", "fav 拉取跳过：没有 encrypt_uin")
-            return emptyList()
-        }
-        val result = ArrayList<Playlist>()
-        var offset = 0
-        while (offset < 600) {
-            val payload = buildJsonObject {
-                put("comm", writeComm(cred))
-                put("req_0", buildJsonObject {
-                    put("module", "music.musicasset.PlaylistFavRead")
-                    put("method", "CgiGetPlaylistFavInfo")
-                    put("param", buildJsonObject {
-                        put("uin", uin)
-                        put("offset", offset)
-                        put("size", 100)
-                    })
-                })
-            }.toString()
-            val body = runCatching { http.postJson(MUSICU, payload, writeCred(cred)) }.getOrNull() ?: break
-            val code = body.obj()?.obj("req_0")?.int("code") ?: -1
-            val list = body.obj()?.obj("req_0")?.obj("data")?.arr("v_list")?.objects().orEmpty()
-            android.util.Log.d("QQPlaylists", "fav offset=$offset code=$code n=${list.size} first=${list.firstOrNull()?.toString()?.take(240)}")
-            if (code != 0 || list.isEmpty()) break
-            list.forEach { row ->
-                favPlaylistFrom(row)?.let { result += it }
-            }
-            if (list.size < 100) break
-            offset += list.size
-        }
-        return result
-    }
+    /** 收藏的歌单（新版 GetPlaylistFavInfo_v2 + 旧版 fcg_get_profile_order_asset cdlist 回退）。 */
+    suspend fun collectedPlaylistsViaFav(cred: QQCredential): List<Playlist> =
+        ArtistAlbumSync.fetchCollectedPlaylists(http, cred)
     /** 我创建的歌单 + 我收藏的歌单。 */
     suspend fun playlists(cred: QQCredential): List<Playlist> {
         val own = runCatching { createdPlaylists(cred) }.getOrDefault(emptyList())
@@ -179,7 +134,7 @@ class QQMusicApi(
             if (code == 1000) throw QQMusicException.NotLoggedIn()
             if (code != 0) break
             val data = body.obj()?.obj("data")
-            val page = data?.arr("disslist")?.objects().orEmpty()
+            val page = (data?.arr("cdlist") ?: data?.arr("disslist"))?.objects().orEmpty()
                 .mapNotNull { parsePlaylist(it, "", subscribed = true) }
             if (page.isEmpty()) break
             result += page

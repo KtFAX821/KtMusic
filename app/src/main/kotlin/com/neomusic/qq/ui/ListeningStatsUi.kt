@@ -3,6 +3,10 @@ package com.neomusic.qq.ui
 import android.graphics.RuntimeShader
 import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -158,8 +162,14 @@ fun ListeningStatsScreen(
             }
             val yearTabLabel = if (selectedYear == currentYear) StatsRange.YEAR.label else "${selectedYear}年"
 
+            var lastPeriodRange by remember { mutableStateOf(StatsRange.YEAR) }
+            if (selectedRange != StatsRange.ALL) {
+                lastPeriodRange = selectedRange
+            }
             Column(
-                modifier = Modifier.padding(horizontal = ScreenPadding, vertical = 6.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = ScreenPadding, vertical = 6.dp),
             ) {
                 RangeSelectorRow(
                     selected = selectedRange,
@@ -168,8 +178,19 @@ fun ListeningStatsScreen(
                     yearLabel = yearTabLabel,
                     onSelect = { selectedRange = it },
                 )
-                AnimatedVisibility(visible = selectedRange != StatsRange.ALL) {
-                    when (selectedRange) {
+                AnimatedVisibility(
+                    visible = selectedRange != StatsRange.ALL,
+                    modifier = Modifier.fillMaxWidth(),
+                    enter = fadeIn(animationSpec = tween(200)) + expandVertically(
+                        animationSpec = tween(220),
+                        expandFrom = Alignment.Top,
+                    ),
+                    exit = fadeOut(animationSpec = tween(160)) + shrinkVertically(
+                        animationSpec = tween(180),
+                        shrinkTowards = Alignment.Top,
+                    ),
+                ) {
+                    when (lastPeriodRange) {
                         StatsRange.TODAY -> {
                             val minDate = minOf(selectableDates.lastOrNull() ?: today, today.minusYears(5))
                             PeriodSelectorBar(

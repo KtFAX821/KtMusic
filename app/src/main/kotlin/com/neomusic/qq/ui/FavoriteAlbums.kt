@@ -42,6 +42,7 @@ object FavoriteAlbums {
     val artistsState: MutableState<List<ArtistRef>> = mutableStateOf(emptyList())
     val followedMidsState: MutableState<Set<String>> = mutableStateOf(emptySet())
     val syncingState: MutableState<Boolean> = mutableStateOf(false)
+    val artistSyncHintState: MutableState<String?> = mutableStateOf(null)
 
     private val lock = Any()
     private val localAlbums = LinkedHashMap<String, Album>()
@@ -177,18 +178,43 @@ object FavoriteAlbums {
         }
     }
 
-    fun syncFromQQMusic(viewModel: AppViewModel) {
-        val cred = viewModel.credential ?: return
-        val discovery = extractDiscovery(viewModel) ?: return
-        runOnMain { syncingState.value = true }
+    fun syncFromQQMusic(viewModel: AppViewModel, forceRefresh: Boolean = false) {
+        val cred = viewModel.credential
+        if (cred == null) {
+            runOnMain { artistSyncHintState.value = "未登录账号" }
+            return
+        }
+        val discovery = extractDiscovery(viewModel)
+        if (discovery == null) {
+            runOnMain { artistSyncHintState.value = "诊断: discovery 字段未找到" }
+            return
+        }
+        if (syncingState.value) return
+        runOnMain {
+            syncingState.value = true
+            artistSyncHintState.value = null
+        }
         syncScope.launch {
             try {
-                val remoteArtists = runCatching { discovery.followedArtists(cred) }.getOrNull()
+                var artistErr: String? = null
+                val remoteArtists = runCatching { discovery.followedArtists(cred) }
+                    .onFailure { e -> artistErr = "err:${e.javaClass.simpleName}:${e.message?.take(60)}" }
+                    .getOrNull()
                 if (remoteArtists != null) {
+                    if (forceRefresh && remoteArtists.isNotEmpty()) {
+                        synchronized(lock) { localUnfollowedArtistMids.clear() }
+                    }
                     mergeRemoteArtists(remoteArtists, clearOverrideForMid = null)
                     val artistsJson = synchronized(lock) { serializeArtistsToJson() }
                     persistFileAsync(artistsFile, artistsJson)
                 }
+                val hint = when {
+                    artistErr != null -> artistErr
+                    remoteArtists.isNullOrEmpty() -> com.neomusic.qq.data.qq.ArtistAlbumSync.lastArtistSyncTrace.ifBlank { "远端返回空列表" }
+                    else -> null
+                }
+                runOnMain { artistSyncHintState.value = hint }
+
                 val remoteAlbums = runCatching { discovery.followedAlbums(cred) }.getOrNull()
                 if (remoteAlbums != null) {
                     mergeRemoteAlbums(remoteAlbums)

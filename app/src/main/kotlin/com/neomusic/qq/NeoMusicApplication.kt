@@ -13,7 +13,7 @@ import com.neomusic.qq.data.qq.MusicSourceConfig
 import com.neomusic.qq.data.qq.QQMusicApi
 import com.neomusic.qq.data.qq.QQMusicDiscovery
 import com.neomusic.qq.data.qq.QQHttp
-import com.neomusic.qq.data.qq.OkHttpAudioDataSourceFactory
+import com.neomusic.qq.data.qq.FastAudioDataSource
 import com.neomusic.qq.ui.GitHubUpdater
 import com.neomusic.qq.ui.PlaybackRecovery
 import com.neomusic.qq.ui.SmartLoadErrorPolicy
@@ -76,7 +76,9 @@ class AppContainer(context: Application) {
     private val mediaSourceFactory: androidx.media3.exoplayer.source.DefaultMediaSourceFactory =
         androidx.media3.exoplayer.source.DefaultMediaSourceFactory(context).apply {
             setLoadErrorHandlingPolicy(SmartLoadErrorPolicy { PlaybackRecovery.isOnline })
-            val okHttpFactory = OkHttpAudioDataSourceFactory(QQHttp.defaultClient())
+            val okHttpFactory = androidx.media3.datasource.DataSource.Factory {
+                FastAudioDataSource.createWithHeaders(MusicSourceConfig.userAgent, MusicSourceConfig.referer)
+            }
             if (mediaCache != null) {
                 setDataSourceFactory(
                     androidx.media3.datasource.cache.CacheDataSource.Factory()

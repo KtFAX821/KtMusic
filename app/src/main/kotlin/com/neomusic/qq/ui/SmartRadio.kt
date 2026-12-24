@@ -53,6 +53,8 @@ object SmartRadio {
     private var prefetchedBatch: ArrayList<Song>? = null
 
     private val seenMids = LinkedHashSet<String>()
+    private val activeRadioIds = HashSet<Long>()
+    private val activeRadioMids = HashSet<String>()
     private val artistScores = HashMap<String, Int>()
     private val recentArtists = ArrayList<String>()
     private val rng = Random()
@@ -105,6 +107,7 @@ object SmartRadio {
             val ready = prefetchedBatch
             if (!ready.isNullOrEmpty()) {
                 prefetchedBatch = null
+                recordRadioBatch(ready, replace = true)
                 inRadioStart = true
                 radioActive = true
                 vm.play(ready, 0)
@@ -113,7 +116,8 @@ object SmartRadio {
             }
             if (loading) return
             loading = true
-            radioActive = true
+            // 注意：不要在拉取完成前提前置 radioActive = true，
+            // 否则当前正在播放的非电台歌曲触发切歌回调时会污染个性电台封面。
             launchFetch(vm, append = false)
         }.onFailure {
             inRadioStart = false
@@ -125,6 +129,35 @@ object SmartRadio {
     fun onExternalPlay() {
         if (!inRadioStart) {
             radioActive = false
+            synchronized(activeRadioIds) {
+                activeRadioIds.clear()
+                activeRadioMids.clear()
+            }
+        }
+    }
+
+    internal fun recordRadioBatch(songs: List<Song>, replace: Boolean) {
+        synchronized(activeRadioIds) {
+            if (replace) {
+                activeRadioIds.clear()
+                activeRadioMids.clear()
+            }
+            for (s in songs) {
+                if (s.id != 0L) activeRadioIds.add(s.id)
+                if (s.mid.isNotEmpty()) activeRadioMids.add(s.mid)
+            }
+        }
+        if (replace) {
+            val firstArt = songs.firstOrNull { !it.artwork.isNullOrEmpty() }?.artwork
+            setPreviewArtwork(firstArt)
+        }
+    }
+
+    internal fun isRadioSong(song: Song?): Boolean {
+        if (song == null) return false
+        synchronized(activeRadioIds) {
+            return (song.id != 0L && song.id in activeRadioIds) ||
+                (song.mid.isNotEmpty() && song.mid in activeRadioMids)
         }
     }
 
@@ -176,7 +209,7 @@ object SmartRadio {
                         }
                     }
                 }
-                if (radioActive) {
+                if (radioActive && !inRadioStart && isRadioSong(song)) {
                     setPreviewArtwork(song.artwork)
                 }
             }
@@ -218,9 +251,11 @@ object SmartRadio {
                         loading = false
                         if (append) {
                             if (radioActive) {
+                                recordRadioBatch(batch, replace = false)
                                 vm.appendRadioQueue(batch)
                             }
                         } else {
+                            recordRadioBatch(batch, replace = true)
                             inRadioStart = true
                             radioActive = true
                             vm.play(batch, 0)

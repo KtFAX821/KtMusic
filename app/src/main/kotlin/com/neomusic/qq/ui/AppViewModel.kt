@@ -1013,68 +1013,19 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         addToPlaylistOpen = false
     }
 
-    /** 加到已有歌单。 */
+    /** 加到已有歌单（并立即刷新歌单与「我喜欢」封面）。 */
     fun addToPlaylist(playlist: com.neomusic.qq.data.qq.Playlist) {
-        // Lilt 的做法：写接口用的是歌单的 dirId，而列表里拿到的 id 是 tid/dissid，两者不同。
-        // 之前直接把 id 当 dirId 传，服务端认不出歌单，回 80092。
-        val dirId = if (playlist.dirid > 0) playlist.dirid else playlist.id
-        val cred = credential ?: run { addToPlaylistHint = "请先登录 QQ 音乐。"; return }
-        val song = nowPlaying ?: return
-        viewModelScope.launch {
-            val code = runCatching { api.addSongToPlaylist(song, dirId, cred) }.getOrNull() ?: -1
-            // 写接口的 code 不一定可信（80092 就出现过），以「歌单里到底有没有这首歌」为准。
-            val inside = runCatching {
-                api.playlistDetail(playlist.id, cred).songs.any { it.id == song.id }
-            }.getOrDefault(false)
-            addToPlaylistHint = when {
-                inside -> "已在歌单中"
-                code == 0 -> "已添加到歌单"
-                else -> "添加失败（code=$code）"
-            }
-            if (inside || code == 0) {
-                addToPlaylistOpen = false
-            }
-        }
+        PlaylistCoverSync.addToPlaylist(this, playlist)
     }
 
-    /** 从歌单移除当前歌曲。以「歌单里还有没有」为准判定成功。 */
+    /** 从歌单移除当前歌曲（并同步刷新歌单封面）。 */
     fun removeFromPlaylist(playlist: com.neomusic.qq.data.qq.Playlist) {
-        val cred = credential ?: run { addToPlaylistHint = "请先登录 QQ 音乐。"; return }
-        val song = nowPlaying ?: return
-        val dirId = if (playlist.dirid > 0) playlist.dirid else playlist.id
-        viewModelScope.launch {
-            val code = runCatching { api.removeSongFromPlaylist(song, dirId, cred) }.getOrNull() ?: -1
-            val still = runCatching {
-                api.playlistDetail(playlist.id, cred).songs.any { it.id == song.id }
-            }.getOrDefault(true)
-            addToPlaylistHint = when {
-                !still -> "已从歌单移除"
-                else -> "移除失败（code=$code）"
-            }
-        }
+        PlaylistCoverSync.removeFromPlaylist(this, playlist)
     }
-    /** 新建歌单并把当前歌曲放进去。 */
+
+    /** 新建歌单并把当前歌曲放进去（立即加入资料库并显示最新单曲封面）。 */
     fun createPlaylistAndAdd() {
-        val cred = credential ?: run { addToPlaylistHint = "请先登录 QQ 音乐。"; return }
-        val name = newPlaylistName.trim().ifEmpty { "新建歌单" }
-        val song = nowPlaying ?: return
-        viewModelScope.launch {
-            val id = runCatching { api.createPlaylist(name, cred) }.getOrNull()
-            if (id == null) {
-                addToPlaylistHint = "新建歌单失败，接口没有返回歌单 id"
-                return@launch
-            }
-            val code = runCatching { api.addSongToPlaylist(song, id, cred) }.getOrNull() ?: -1
-            val inside = runCatching {
-                api.playlistDetail(id, cred).songs.any { it.id == song.id }
-            }.getOrDefault(false)
-            addToPlaylistHint = when {
-                inside -> "已新建「$name」并加入"
-                code == 0 -> "已新建「$name」并加入"
-                else -> "歌单已建好，但加歌失败（code=$code）"
-            }
-            newPlaylistName = ""
-        }
+        PlaylistCoverSync.createPlaylistAndAdd(this)
     }
 
     fun togglePlaylistSubscription(playlist: Playlist) {

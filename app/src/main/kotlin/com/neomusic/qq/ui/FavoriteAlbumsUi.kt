@@ -192,7 +192,7 @@ fun FavoriteAlbumsScreen(
                 )
                 if (viewModel.credential != null) {
                     TextButton(
-                        onClick = { FavoriteAlbums.syncFromQQMusic(viewModel) },
+                        onClick = { FavoriteAlbums.syncFromQQMusic(viewModel, forceRefresh = true) },
                         enabled = !syncing,
                     ) {
                         Icon(
@@ -366,7 +366,7 @@ fun FollowedArtistsScreen(
                 )
                 if (viewModel.credential != null) {
                     TextButton(
-                        onClick = { FavoriteAlbums.syncFromQQMusic(viewModel) },
+                        onClick = { FavoriteAlbums.syncFromQQMusic(viewModel, forceRefresh = true) },
                         enabled = !syncing,
                     ) {
                         Icon(
@@ -383,7 +383,22 @@ fun FollowedArtistsScreen(
 
         if (artists.isEmpty()) {
             item {
-                EmptyState(if (syncing) "正在同步 QQ 音乐关注的艺人…" else "还没有关注的艺人")
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    EmptyState(if (syncing) "正在同步 QQ 音乐关注的艺人…" else "还没有关注的艺人")
+                    val hint = FavoriteAlbums.artistSyncHintState.value
+                    if (!syncing && !hint.isNullOrBlank()) {
+                        Text(
+                            text = hint,
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                        )
+                    }
+                }
             }
         } else {
             items(artists, key = { it.mid ?: it.name }) { artist ->
