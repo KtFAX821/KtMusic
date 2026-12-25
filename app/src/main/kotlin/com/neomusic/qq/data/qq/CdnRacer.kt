@@ -55,13 +55,7 @@ class CdnRacerEngine(
             .followRedirects(false)
             .followSslRedirects(false)
             .retryOnConnectionFailure(false)
-            .dns(object : okhttp3.Dns {
-                override fun lookup(hostname: String): List<InetAddress> {
-                    val all = InetAddress.getAllByName(hostname).toList()
-                    val v4 = all.filterIsInstance<Inet4Address>()
-                    return if (v4.isNotEmpty()) v4 + all.filterNot { it is Inet4Address } else all
-                }
-            })
+            .dns(IPv4FirstDns())
             .build(),
     ) : HostProber {
         override fun probe(host: String): ProbeResult {
@@ -93,7 +87,7 @@ class CdnRacerEngine(
         override fun probe(host: String): ProbeResult {
             val start = SystemClock.elapsedRealtime()
             return runCatching {
-                val addrs = InetAddress.getAllByName(host)
+                val addrs = IPv4FirstDns().lookup(host)
                 val ipv4 = addrs.firstOrNull { it is Inet4Address } ?: addrs.first()
                 Socket().use { sock ->
                     sock.connect(InetSocketAddress(ipv4, 443), timeoutMs)

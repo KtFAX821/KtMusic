@@ -99,7 +99,7 @@ class QQHttp(private val client: OkHttpClient = defaultClient()) {
             .build()
         return withContext(Dispatchers.IO) {
             var lastError: Exception? = null
-            repeat(2) { attempt ->
+            repeat(3) { attempt ->
                 try {
                     client.newCall(request).execute().use { response ->
                         if (response.code == 401 || response.code == 403) throw QQMusicException.NotLoggedIn()
@@ -114,8 +114,10 @@ class QQHttp(private val client: OkHttpClient = defaultClient()) {
                     }
                     if (lastError != null) kotlinx.coroutines.delay(400)
                 } catch (error: IOException) {
+                    IPv4FirstDns.markHostFailed(url.host)
+                    IPv4FirstDns.markIpFailed(error.message)
                     lastError = QQMusicException.Http(0)
-                    kotlinx.coroutines.delay(400)
+                    if (attempt < 2) kotlinx.coroutines.delay(if (attempt == 0) 250L else 500L)
                 }
             }
             throw lastError ?: QQMusicException.Http(0)
@@ -134,6 +136,8 @@ class QQHttp(private val client: OkHttpClient = defaultClient()) {
         private val jsonp = Regex("""^[^(]*\((\{.*\}|\[.*\])\)\s*;?\s*$""", RegexOption.DOT_MATCHES_ALL)
 
         fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
+            .dns(IPv4FirstDns())
+            .retryOnConnectionFailure(true)
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
             .callTimeout(30, TimeUnit.SECONDS)
