@@ -223,11 +223,12 @@ fun AmllLyrics(
         }
         // 底部留出「锚点以下」的空白：否则最后几行没有足够内容可滚，永远上不到 35%。
         // 之前只留了 12dp，放到结尾时最后两句就卡在下面，和中间段落的位置对不上。
+        val topSpace = if (lines.size == 1 && maxHeight.value > 0f) maxHeight * ANCHOR else 12.dp
         val bottomSpace = if (maxHeight.value <= 0f) 12.dp else maxHeight * (1f - ANCHOR) + 12.dp
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (aligned) 1f else 0f },
-            contentPadding = PaddingValues(top = 12.dp, bottom = bottomSpace),
+            contentPadding = PaddingValues(top = topSpace, bottom = bottomSpace),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             itemsIndexed(lines, key = { index, _ -> index }) { index, line ->
@@ -304,7 +305,7 @@ private fun LyricRow(
     else MaterialTheme.colorScheme.onSurfaceVariant
 
     val measurer = androidx.compose.ui.text.rememberTextMeasurer()
-    val words = remember(line) { line.words }
+    val words = remember(line) { line.words.ifEmpty { synthesizeWords(line) } }
     val density = androidx.compose.ui.platform.LocalDensity.current
     val widths = remember(line, style) {
         words.map { measurer.measure(it.text, style, softWrap = false).size.width.toFloat() }
@@ -314,6 +315,7 @@ private fun LyricRow(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
+            .then(if (glowLayer) Modifier.maybeBlur(GlowBlurRadius) else Modifier)
             // 只改透明度，不做任何缩放：
             // 同一句里字形大小必须完全一致（截图里两个 F 一个 25×39、一个 28×45，
             // 就是行缩放/pull 叠出来的）。需要强调就只动亮度与字重。
@@ -457,3 +459,46 @@ internal fun wordFadeStops(localLitPx: Float, wordWidthPx: Float, fadePx: Float)
     val b = localFrac.coerceIn(0f, 1f)
     return a to b
 }
+
+/**
+ * 为纯音乐提示或普通 LRC 行（无逐字 QRC 时间轴）按词/字合成连续的虚拟 QrcWord 时间轴，
+ * 让纯音乐歌词与普通逐字歌词完全复用同一套平滑渐变扫光、WordShineEffect 与发光渲染管线。
+ */
+internal fun synthesizeWords(line: AmllLine): List<com.neomusic.qq.data.qq.QrcWord> {
+    val text = line.text
+    if (text.isEmpty()) return emptyList()
+    val tokens = ArrayList<String>(text.length)
+    var i = 0
+    while (i < text.length) {
+        val ch = text[i]
+        if (isLatinWordChar(ch)) {
+            val start = i
+            while (i < text.length && isLatinWordChar(text[i])) i += 1
+            if (i < text.length && text[i] == ' ') i += 1
+            tokens.add(text.substring(start, i))
+        } else {
+            tokens.add(text.substring(i, i + 1))
+            i += 1
+        }
+    }
+    if (tokens.isEmpty()) return emptyList()
+    val totalLen = tokens.sumOf { it.length }.coerceAtLeast(1)
+    val span = (line.endMs - line.startMs).coerceAtLeast(1L)
+    val out = ArrayList<com.neomusic.qq.data.qq.QrcWord>(tokens.size)
+    var acc = 0
+    for (idx in tokens.indices) {
+        val tok = tokens[idx]
+        val wStart = line.startMs + (span * acc) / totalLen
+        acc += tok.length
+        val wEnd = if (idx == tokens.lastIndex) {
+            maxOf(line.endMs, wStart + 1L)
+        } else {
+            maxOf(line.startMs + (span * acc) / totalLen, wStart + 1L)
+        }
+        out.add(com.neomusic.qq.data.qq.QrcWord(wStart, wEnd, tok))
+    }
+    return out
+}
+
+private fun isLatinWordChar(ch: Char): Boolean =
+    ch in 'a'..'z' || ch in 'A'..'Z' || ch in '0'..'9' || ch == '\'' || ch == '-'

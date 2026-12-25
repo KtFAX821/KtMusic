@@ -560,7 +560,7 @@ class IPv4FirstDns : Dns {
                 conn.connectTimeout = HTTP_CONNECT_TIMEOUT_MS
                 conn.readTimeout = HTTP_READ_TIMEOUT_MS
                 conn.useCaches = false
-                conn.setRequestProperty("User-Agent", "KtMusic/4.4.9 (Android)")
+                conn.setRequestProperty("User-Agent", "KtMusic/4.4.10 (Android)")
                 if (acceptJson) {
                     conn.setRequestProperty("Accept", "application/dns-json")
                 }
