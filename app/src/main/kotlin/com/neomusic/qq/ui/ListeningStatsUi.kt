@@ -15,7 +15,12 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.Dispatchers
@@ -138,6 +143,10 @@ fun ListeningStatsScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val syncStatus = ListeningStatsBackup.statusState.value
+    val cloudStatus = CloudPlayReporter.statusState.value
+    var cloudVerifying by remember { mutableStateOf(false) }
+    var cloudRecentEntries by remember { mutableStateOf<List<CloudRecentEntry>?>(null) }
+    var cloudVerifyError by remember { mutableStateOf<String?>(null) }
     var showBackupDialog by remember { mutableStateOf(false) }
     var pendingImportPreview by remember { mutableStateOf<StatsBackupPreview?>(null) }
     var pendingImportTitle by remember { mutableStateOf("恢复听歌数据") }
@@ -386,6 +395,7 @@ fun ListeningStatsScreen(
             )
         }
 
+
         if (snapshot.totalMs <= 0L) {
             item {
                 StatsEmptyCard(
@@ -503,6 +513,49 @@ fun ListeningStatsScreen(
                 ),
             )
         }
+
+        // QQ音乐云端播放记录同步卡（冲官方年度听歌报告）
+        item {
+            CloudPlaySyncCard(
+                status = cloudStatus,
+                hasCredential = viewModel.credential != null,
+                verifying = cloudVerifying,
+                onToggle = { enabled -> CloudPlayReporter.setEnabled(enabled) },
+                onVerifyCloud = {
+                    if (cloudVerifying) return@CloudPlaySyncCard
+                    val cred = viewModel.credential
+                    if (cred == null) {
+                        Toast.makeText(context, "请先登录 QQ 音乐账号", Toast.LENGTH_SHORT).show()
+                        return@CloudPlaySyncCard
+                    }
+                    cloudVerifying = true
+                    cloudVerifyError = null
+                    scope.launch {
+                        val res = withContext(Dispatchers.IO) {
+                            CloudPlayReporter.fetchCloudRecentPlays(cred, limit = 8)
+                        }
+                        cloudVerifying = false
+                        res.onSuccess { list ->
+                            cloudRecentEntries = list
+                        }.onFailure { err ->
+                            cloudVerifyError = err.message ?: "读取失败"
+                        }
+                    }
+                },
+                modifier = Modifier.padding(horizontal = ScreenPadding, vertical = 6.dp),
+            )
+        }
+    }
+
+    if (cloudRecentEntries != null || cloudVerifyError != null) {
+        CloudRecentVerifyDialog(
+            entries = cloudRecentEntries,
+            errorText = cloudVerifyError,
+            onDismiss = {
+                cloudRecentEntries = null
+                cloudVerifyError = null
+            },
+        )
     }
 
     if (showBackupDialog) {
@@ -1805,6 +1858,193 @@ private fun ImportPreviewDialog(
         dismissButton = {
             TextButton(onClick = onDismiss) {
                 Text("取消")
+            }
+        },
+    )
+}
+
+
+@Composable
+private fun CloudPlaySyncCard(
+    status: CloudPlaySyncStatus,
+    hasCredential: Boolean,
+    verifying: Boolean,
+    onToggle: (Boolean) -> Unit,
+    onVerifyCloud: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.52f),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "同步至 QQ 音乐云端（实验性）",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = "单曲有效播放满 15 秒自动上报至官方「最近播放」，用于累计年度听歌报告",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        lineHeight = 16.sp,
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Switch(
+                    checked = status.enabled,
+                    onCheckedChange = onToggle,
+                )
+            }
+
+            val detailText = when {
+                !status.enabled -> "已暂停上报（仅保留本地听歌统计）"
+                !hasCredential -> "未检测到 QQ 音乐登录凭据，登录后将自动上报"
+                status.syncedCount > 0 -> buildString {
+                    append("累计已上报 ${status.syncedCount} 次")
+                    if (!status.lastSongTitle.isNullOrBlank()) {
+                        append(" · 最近：《${status.lastSongTitle}》")
+                    }
+                    if (!status.lastSyncTimeText.isNullOrBlank()) {
+                        append(" (${status.lastSyncTimeText})")
+                    }
+                }
+                else -> "已开启 · 播放满 15 秒后将自动写入 QQ 音乐云端"
+            }
+
+            Text(
+                text = detailText,
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+
+            if (!status.lastError.isNullOrBlank() && status.enabled) {
+                Text(
+                    text = "最近异常：${status.lastError}",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.error,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                FilledTonalButton(
+                    onClick = onVerifyCloud,
+                    enabled = !verifying,
+                ) {
+                    if (verifying) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(14.dp),
+                            strokeWidth = 2.dp,
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("查询中...", fontSize = 12.sp)
+                    } else {
+                        Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("验证云端最近播放", fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CloudRecentVerifyDialog(
+    entries: List<CloudRecentEntry>?,
+    errorText: String?,
+    onDismiss: () -> Unit,
+) {
+    val fmt = remember { SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = "QQ 音乐官方云端「最近播放」",
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!errorText.isNullOrBlank()) {
+                    Text(
+                        text = "查询失败：$errorText\n（若提示登录失效，请重新登录 QQ 音乐账号）",
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.error,
+                        lineHeight = 18.sp,
+                    )
+                } else if (entries.isNullOrEmpty()) {
+                    Text(
+                        text = "官方云端「最近播放」暂时为空，请先听完一首歌满 15 秒后再验证。",
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    Text(
+                        text = "以下记录直接从 QQ 音乐官方服务器读取，若顶部出现你刚在 KtMusic 听的歌，说明已成功入库：",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        lineHeight = 17.sp,
+                    )
+                    entries.forEachIndexed { idx, item ->
+                        val timeText = if (item.lastTimeSec > 0L) {
+                            fmt.format(Date(item.lastTimeSec * 1000L))
+                        } else {
+                            ""
+                        }
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = "${idx + 1}. ${item.title.ifBlank { item.songMid }}",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = "${item.listenCnt}次 · $timeText",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("知道了")
             }
         },
     )

@@ -19,15 +19,17 @@ import java.io.IOException
 import java.io.InputStream
 import java.net.Proxy
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * 防龟速 / 零卡顿容灾音频流 DataSource：
  * 1. 强制 HTTP/1.1 + 独立连接池（16 连接 / 3 分钟保活 / 每主机 12 并发），避免 HTTP/2 队头阻塞。
  * 2. IPv4 优先多协议 DNS + 4s 快速建连超时 + 12s 抗抖动读超时 + 无总时长 callTimeout 截断。
- * 3. 原地多 CDN 节点无缝容灾：当单个 CDN（如 ws6/dl6）建连超时、断流或返回 5xx 时，
- *    在 open() 内部立即无缝切换至健康 IPv4 CDN（dl/ws/isure/aqqmusic）重试同一 Range，
- *    不触发 ExoPlayer 致命报错与 [Recovery] 退避卡顿。
- * 4. 实时吞吐看门狗：连续 2 个 1.5s 窗口速度 < 96 KB/s 自动冷却慢节点并触发换源。
+ * 3. open() 原地多 CDN 节点无缝容灾：建连超时/断流/5xx 时立即切往健康 IPv4 CDN 重试。
+ * 4. read() 播放中途断流无缝断点续传：遇到 `ProtocolException: unexpected end of stream` /
+ *    弱网闪断时，直接在原地按已读字节偏移 `Range: bytes=(pos+read)-...` 换节点续传，
+ *    不抛致命错误给 ExoPlayer，消除 [Recovery] 1000ms 退避卡顿。
+ * 5. 实时吞吐看门狗：连续 2 个 1.5s 窗口速度 < 96 KB/s 自动冷却慢节点并触发换源。
  */
 @UnstableApi
 class FastAudioDataSource(
@@ -36,11 +38,14 @@ class FastAudioDataSource(
     private val referer: String,
 ) : BaseDataSource(/* isNetwork = */ true) {
 
+    private var currentDataSpec: DataSpec? = null
     private var currentUri: Uri? = null
     private var currentHost: String? = null
     private var response: Response? = null
     private var inputStream: InputStream? = null
     private var bytesRemaining: Long = C.LENGTH_UNSET.toLong()
+    private var bytesReadSinceOpen: Long = 0L
+    private var midStreamRetries: Int = 0
     private var opened = false
 
     private var windowStartMs: Long = 0L
@@ -49,23 +54,43 @@ class FastAudioDataSource(
 
     override fun open(dataSpec: DataSpec): Long {
         transferInitializing(dataSpec)
+        currentDataSpec = dataSpec
         currentUri = dataSpec.uri
-        val initialHost = dataSpec.uri.host
-        currentHost = initialHost
+        bytesReadSinceOpen = 0L
+        midStreamRetries = 0
         windowStartMs = SystemClock.elapsedRealtime()
         windowBytes = 0L
         slowWindows = 0
 
+        val length = openStreamWithFailover(
+            dataSpec = dataSpec,
+            startPosition = dataSpec.position,
+            requestedLength = dataSpec.length,
+            preferredHost = dataSpec.uri.host,
+            excludeHost = null,
+        )
+        opened = true
+        transferStarted(dataSpec)
+        return length
+    }
+
+    private fun openStreamWithFailover(
+        dataSpec: DataSpec,
+        startPosition: Long,
+        requestedLength: Long,
+        preferredHost: String?,
+        excludeHost: String?,
+    ): Long {
         val rawUrl = dataSpec.uri.toString()
         val parsedUrl = rawUrl.toHttpUrlOrNull()
+        val initialHost = preferredHost ?: dataSpec.uri.host
         val candidateHosts = if (parsedUrl != null && !initialHost.isNullOrBlank()) {
-            buildCandidateHosts(initialHost)
+            buildCandidateHosts(initialHost, excludeHost)
         } else {
             listOf(initialHost.orEmpty())
         }
 
         var lastIo: IOException? = null
-        var lastBadResp: Response? = null
 
         for (index in candidateHosts.indices) {
             val host = candidateHosts[index]
@@ -83,13 +108,13 @@ class FastAudioDataSource(
             val ref = referer.trim()
             if (ref.isNotEmpty()) reqBuilder.header("Referer", ref)
             for ((k, v) in dataSpec.httpRequestHeaders) reqBuilder.header(k, v)
-            if (dataSpec.position > 0L || dataSpec.length != C.LENGTH_UNSET.toLong()) {
-                val end = if (dataSpec.length != C.LENGTH_UNSET.toLong()) {
-                    (dataSpec.position + dataSpec.length - 1).toString()
+            if (startPosition > 0L || requestedLength != C.LENGTH_UNSET.toLong()) {
+                val end = if (requestedLength != C.LENGTH_UNSET.toLong()) {
+                    (startPosition + requestedLength - 1).toString()
                 } else {
                     ""
                 }
-                reqBuilder.header("Range", "bytes=${dataSpec.position}-$end")
+                reqBuilder.header("Range", "bytes=$startPosition-$end")
             }
 
             val resp = try {
@@ -114,7 +139,6 @@ class FastAudioDataSource(
                     markCdnHostFailed(currentHost)
                     if (!isLast) {
                         runCatching { resp.close() }
-                        lastBadResp = null
                         continue
                     }
                 }
@@ -131,22 +155,25 @@ class FastAudioDataSource(
                 )
             }
 
+            // 若是中途断点续传（startPosition > 0），服务器必须返回 206 才是从断点开始，
+            // 若返回 200（忽略了 Range）则不能错位拼接，直接关闭并抛异常交给上层重定位。
+            if (startPosition > 0L && code == 200 && excludeHost != null) {
+                runCatching { resp.close() }
+                throw IOException("CDN host $currentHost ignored Range resume at $startPosition")
+            }
+
             response = resp
-            lastBadResp = null
             val body = resp.body
             inputStream = body?.byteStream()
             val contentLen = body?.contentLength() ?: C.LENGTH_UNSET.toLong()
             bytesRemaining = when {
-                dataSpec.length != C.LENGTH_UNSET.toLong() -> dataSpec.length
+                requestedLength != C.LENGTH_UNSET.toLong() -> requestedLength
                 contentLen >= 0L -> contentLen
                 else -> C.LENGTH_UNSET.toLong()
             }
-            opened = true
-            transferStarted(dataSpec)
             return bytesRemaining
         }
 
-        runCatching { lastBadResp?.close() }
         throw HttpDataSource.HttpDataSourceException.createForIOException(
             lastIo ?: IOException("All CDN hosts failed for $rawUrl"),
             dataSpec,
@@ -157,21 +184,15 @@ class FastAudioDataSource(
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
         if (length == 0) return 0
         if (bytesRemaining == 0L) return C.RESULT_END_OF_INPUT
-        val stream = inputStream ?: return C.RESULT_END_OF_INPUT
         val toRead = if (bytesRemaining == C.LENGTH_UNSET.toLong()) {
             length
         } else {
             minOf(bytesRemaining, length.toLong()).toInt()
         }
-        val read = try {
-            stream.read(buffer, offset, toRead)
-        } catch (e: IOException) {
-            markCdnHostFailed(currentHost)
-            IPv4FirstDns.markHostFailed(currentHost)
-            IPv4FirstDns.markIpFailed(e.message)
-            throw e
-        }
+
+        val read = readWithMidStreamResume(buffer, offset, toRead)
         if (read == -1) return C.RESULT_END_OF_INPUT
+        bytesReadSinceOpen += read
         if (bytesRemaining != C.LENGTH_UNSET.toLong()) {
             bytesRemaining -= read
         }
@@ -201,6 +222,51 @@ class FastAudioDataSource(
         return read
     }
 
+    /**
+     * 播放中途遇到 `ProtocolException: unexpected end of stream` 或连接闪断时，
+     * 直接按当前已读偏移无缝切换到下一个健康 CDN 续传，最多原地恢复 2 次，避免 ExoPlayer 报错卡顿。
+     */
+    private fun readWithMidStreamResume(buffer: ByteArray, offset: Int, toRead: Int): Int {
+        while (true) {
+            val stream = inputStream ?: return -1
+            try {
+                val n = stream.read(buffer, offset, toRead)
+                if (n == -1 && bytesRemaining != C.LENGTH_UNSET.toLong() && bytesRemaining > 0L) {
+                    throw IOException("Premature silent EOF with $bytesRemaining bytes remaining")
+                }
+                return n
+            } catch (e: IOException) {
+                val failedHost = currentHost
+                markCdnHostFailed(failedHost)
+                IPv4FirstDns.markHostFailed(failedHost)
+                IPv4FirstDns.markIpFailed(e.message)
+
+                val spec = currentDataSpec
+                if (spec == null || midStreamRetries >= MAX_MID_STREAM_RETRIES) {
+                    throw e
+                }
+                midStreamRetries += 1
+                closeQuietly()
+                val resumePos = spec.position + bytesReadSinceOpen
+                val resumeLen = bytesRemaining
+                try {
+                    openStreamWithFailover(
+                        dataSpec = spec,
+                        startPosition = resumePos,
+                        requestedLength = resumeLen,
+                        preferredHost = failedHost,
+                        excludeHost = failedHost,
+                    )
+                    windowStartMs = SystemClock.elapsedRealtime()
+                    windowBytes = 0L
+                    slowWindows = 0
+                } catch (_: IOException) {
+                    throw e
+                }
+            }
+        }
+    }
+
     override fun getUri(): Uri? = response?.request?.url?.toString()?.let(Uri::parse) ?: currentUri
 
     override fun getResponseHeaders(): Map<String, List<String>> =
@@ -212,6 +278,7 @@ class FastAudioDataSource(
             transferEnded()
         }
         closeQuietly()
+        currentDataSpec = null
     }
 
     private fun closeQuietly() {
@@ -227,6 +294,10 @@ class FastAudioDataSource(
         const val MAX_SLOW_WINDOWS = 2
         const val MIN_REMAINING_FOR_FAILOVER = 128L * 1024L
         private const val MAX_OPEN_HOSTS = 3
+        private const val MAX_MID_STREAM_RETRIES = 2
+        private const val NETWORK_CHANGE_DEBOUNCE_MS = 3_000L
+
+        private val sLastEvictMs = AtomicLong(0L)
 
         private val QQ_STREAM_CDN_HOSTS = setOf(
             "dl.stream.qqmusic.qq.com",
@@ -247,26 +318,31 @@ class FastAudioDataSource(
 
         internal fun isSlowThroughput(bytesPerSec: Long): Boolean = bytesPerSec < MIN_BYTES_PER_SEC
 
-        internal fun buildCandidateHosts(initialHost: String): List<String> {
+        internal fun buildCandidateHosts(initialHost: String, excludeHost: String? = null): List<String> {
             val normalized = initialHost.trim().lowercase()
             if (normalized !in QQ_STREAM_CDN_HOSTS) return listOf(initialHost)
             val result = ArrayList<String>(MAX_OPEN_HOSTS)
-            result.add(initialHost)
+            if (excludeHost == null || !initialHost.equals(excludeHost, ignoreCase = true)) {
+                result.add(initialHost)
+            }
             // 先挑未冷却的健康 IPv4 CDN 节点
             for (fallback in IPV4_FALLBACK_CDN_HOSTS) {
                 if (result.size >= MAX_OPEN_HOSTS) break
-                if (!fallback.equals(normalized, ignoreCase = true) && !isCdnHostCooledDown(fallback)) {
+                if (!fallback.equals(excludeHost, ignoreCase = true) &&
+                    result.none { it.equals(fallback, ignoreCase = true) } &&
+                    !isCdnHostCooledDown(fallback)
+                ) {
                     result.add(fallback)
                 }
             }
-            // 若都被冷却则仍补齐兜底，保证至少有 2 个备选
+            // 若都被冷却则仍补齐兜底，保证至少有可用节点
             for (fallback in IPV4_FALLBACK_CDN_HOSTS) {
                 if (result.size >= MAX_OPEN_HOSTS) break
                 if (result.none { it.equals(fallback, ignoreCase = true) }) {
                     result.add(fallback)
                 }
             }
-            return result
+            return result.ifEmpty { listOf(initialHost) }
         }
 
         val streamingClient: OkHttpClient by lazy {
@@ -295,10 +371,14 @@ class FastAudioDataSource(
             FastAudioDataSource(streamingClient, userAgent, referer)
 
         /**
-         * 网络切换（Wi-Fi <-> 5G / VPN 重连）时立即清理陈旧半开连接，避免复用到死 Socket 触发 5s 超时。
+         * 网络切换时带 3 秒防抖地清理陈旧连接池，避免双卡 5G + Wi-Fi 连续触发回调风暴打断正常播放。
          */
         @JvmStatic
         fun onNetworkChanged() {
+            val now = runCatching { SystemClock.elapsedRealtime() }.getOrElse { System.currentTimeMillis() }
+            val prev = sLastEvictMs.get()
+            if (now - prev < NETWORK_CHANGE_DEBOUNCE_MS) return
+            if (!sLastEvictMs.compareAndSet(prev, now)) return
             runCatching { streamingClient.connectionPool.evictAll() }
         }
 

@@ -131,10 +131,30 @@ class PlaybackService : MediaSessionService() {
 
 
 
-        override fun seekToNext() { PlaybackBridge.onNext?.invoke() }
-        override fun seekToNextMediaItem() { PlaybackBridge.onNext?.invoke() }
-        override fun seekToPrevious() { PlaybackBridge.onPrevious?.invoke() }
-        override fun seekToPreviousMediaItem() { PlaybackBridge.onPrevious?.invoke() }
+        private fun prepareLockScreenSwitch() {
+            com.neomusic.qq.ui.LockScreenGuard.acquireTransitionWakeLock()
+            runCatching { super.setPlayWhenReady(true) }
+        }
+
+        override fun seekToNext() {
+            prepareLockScreenSwitch()
+            PlaybackBridge.onNext?.invoke()
+        }
+
+        override fun seekToNextMediaItem() {
+            prepareLockScreenSwitch()
+            PlaybackBridge.onNext?.invoke()
+        }
+
+        override fun seekToPrevious() {
+            prepareLockScreenSwitch()
+            PlaybackBridge.onPrevious?.invoke()
+        }
+
+        override fun seekToPreviousMediaItem() {
+            prepareLockScreenSwitch()
+            PlaybackBridge.onPrevious?.invoke()
+        }
 
 
     }

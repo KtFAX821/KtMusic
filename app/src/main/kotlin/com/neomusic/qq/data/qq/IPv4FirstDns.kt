@@ -27,6 +27,7 @@ import java.util.concurrent.ThreadFactory
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -132,6 +133,8 @@ class IPv4FirstDns : Dns {
         private val sCacheTime = ConcurrentHashMap<String, Long>()
         private val sWarmUpStarted = AtomicBoolean(false)
         private val sUdpTxId = AtomicInteger(0x1357)
+        private val sLastNetChangeMs = AtomicLong(0L)
+        private const val NET_CHANGE_DEBOUNCE_MS = 3_000L
 
         private val dnsExecutor = Executors.newCachedThreadPool(
             ThreadFactory { r ->
@@ -166,6 +169,10 @@ class IPv4FirstDns : Dns {
          */
         @JvmStatic
         fun onNetworkChanged() {
+            val now = elapsedMs()
+            val prev = sLastNetChangeMs.get()
+            if (prev > 0L && now - prev < NET_CHANGE_DEBOUNCE_MS) return
+            if (!sLastNetChangeMs.compareAndSet(prev, now)) return
             sBadIps.clear()
             sCacheTime.clear()
             sFailedHost = null

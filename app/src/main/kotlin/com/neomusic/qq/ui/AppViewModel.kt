@@ -144,7 +144,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     /** 播放/暂停的淡入淡出：每 16ms 走一步，默认 250ms。 */
     private fun fadeTo(target: Float, ms: Long = 250) {
-        if (!fadeEnabled) {
+        if (!fadeEnabled || LockScreenGuard.isScreenOff()) {
             player.volume = target
             return
         }
@@ -190,6 +190,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 override fun onPlaybackStateChanged(state: Int) {
                     if (state == androidx.media3.common.Player.STATE_ENDED) {
                         if (currentIndex in 0 until queue.lastIndex) {
+                            LockScreenGuard.acquireTransitionWakeLock()
                             next()
                         } else {
                             isPlaying = false
@@ -421,7 +422,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
                 if (player.isPlaying) durationMs = player.duration.coerceAtLeast(durationMs)
-                delay(500)
+                PlaybackStallWatchdog.onTick(player)
+                delay(100)
             }
         }
         refreshHome()
@@ -1219,31 +1221,38 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             playbackError = "请先登录 QQ 音乐。"
             return
         }
+        LockScreenGuard.acquireTransitionWakeLock()
+        player.volume = 0f
+        player.stop()
         playToken += 1
         val token = playToken
         nowPlaying = song
         lyric = null
         qrcLines = emptyList()
+        LyricFastLoader.startParallelFetch(this, song, cred)
         SmartRadio.onTrackChanged(this)
         RecentPlays.recordPlay(nowPlaying)
         loadAmbientPalette(song.artwork)
         playbackError = null
         viewModelScope.launch {
             val stream = try {
-                api.streamUrl(song, quality, cred)
+                TrackResolveResilience.getCachedStreamUrl(song.mid, quality)
+                    ?: api.streamUrl(song, quality, cred).also {
+                        TrackResolveResilience.putCachedStreamUrl(song.mid, quality, it)
+                    }
             } catch (error: Exception) {
                 if (token != playToken) return@launch
-                // 域名解析失败（播放器报 UnknownHostException 时这里收到的是 Http(0)）：
-                // 丢掉缓存主机、强制换候选，然后重试一次。
-                val message = error.message.orEmpty()
-                val looksLikeDns = error is com.neomusic.qq.data.qq.QQMusicException.Http && message.contains("HTTP 0") ||
-                    message.contains("resolve host", ignoreCase = true) ||
-                    message.contains("UnknownHost", ignoreCase = true)
-                if (looksLikeDns && !hostRetried) {
+                // 覆盖全类型瞬态网络错误（超时 / HTTP 0 / DNS / 5xx），支持锁屏多轮退避重试与连接池驱逐。
+                val screenOff = LockScreenGuard.isScreenOff()
+                val retryDelay = TrackResolveResilience.nextResolveRetryDelayMs(song.mid, error, screenOff)
+                if (retryDelay >= 0L) {
                     hostRetried = true
                     api.invalidateCdnHost()
-                    android.util.Log.w("QQPlay", "dns failure, rotate host and retry: $message")
-                    resolveAndPlay(retry = true)
+                    android.util.Log.w("QQPlay", "transient resolve failure, retry in ${retryDelay}ms: ${error.message}")
+                    kotlinx.coroutines.delay(retryDelay)
+                    if (token == playToken) {
+                        resolveAndPlay(retry = true)
+                    }
                     return@launch
                 }
                 // 自动切歌途中遇到「此歌曲没有可用音源」：不是致命的，直接跳过这首继续放，
@@ -1259,11 +1268,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     currentIndex += 1
                     resolveAndPlay()
                 } else {
-                    playbackError = error.message ?: "无法获取播放地址。"
+                    val errMsg = error.message ?: "无法获取播放地址。"
+                    TrackResolveResilience.logResolveFailure(song.title, errMsg, screenOff)
+                    LockScreenGuard.releaseLocks()
+                    playbackError = errMsg
                 }
                 return@launch
             }
             if (token != playToken) return@launch
+            TrackResolveResilience.onResolveSuccess(song.mid)
             android.util.Log.d(
                 "QQPlay",
                 "song=${song.mid} quality=${stream.quality.name} url=${stream.url.take(160)}",
@@ -1283,14 +1296,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     )
                     .build(),
             )
+            player.setPlayWhenReady(true)
             player.prepare()
-            // 音量显式归位：媒体键/其它应用把它改掉过，就会「明明在播但没声音」。
-            player.volume = if (fadeEnabled) 0f else 1f
+            // 音量显式归位：锁屏/息屏时直接给满音量，避免淡入协程被冻结导致静音。
+            val shouldFade = fadeEnabled && !LockScreenGuard.isScreenOff()
+            player.volume = if (shouldFade) 0f else 1f
             player.play()
-            if (fadeEnabled) fadeTo(1f, 260)
+            if (shouldFade) fadeTo(1f, 260)
             durationMs = song.durationMs
-            lyric = runCatching { api.lyric(song.mid, cred) }.getOrNull()
-            qrcLines = runCatching { api.qrcLyric(song, cred) }.getOrDefault(emptyList())
             delay(1200)
             android.util.Log.d(
                 "QQPlay",

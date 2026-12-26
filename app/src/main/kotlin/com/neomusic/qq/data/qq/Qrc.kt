@@ -68,9 +68,17 @@ private fun stripBom(text: String): String = text.removePrefix("\uFEFF")
  * 若无外层 XML 包装则原样返回。
  */
 private fun unwrapLyricXml(text: String): String {
-    val match = Regex("""LyricContent="([^"]*)"""", RegexOption.DOT_MATCHES_ALL).find(text)
+    val marker = "LyricContent=\""
+    val startIdx = text.indexOf(marker)
+    if (startIdx < 0) return text
+    val contentStart = startIdx + marker.length
+    // QQ 音乐 QRC XML 的 LyricContent 属性值内部经常包含未转义的英文双引号 "（例如 "I rent a place on Cornelia Street"）。
+    // 不能用 [^"]* 匹配，否则会在第一个引号处截断整首后续歌词；改为定位 Lyric_1 结束标签前的最后一个闭合引号。
+    val closeTagMatch = Regex("""\"\s*/?>""").findAll(text, contentStart).lastOrNull()
+    val contentEnd = closeTagMatch?.range?.first
+        ?: text.lastIndexOf('"').takeIf { it >= contentStart }
         ?: return text
-    return match.groupValues[1]
+    return text.substring(contentStart, contentEnd)
         .replace("&quot;", "\"")
         .replace("&apos;", "'")
         .replace("&lt;", "<")
@@ -88,7 +96,10 @@ private fun inflate(src: ByteArray, nowrap: Boolean): String? = runCatching {
     var guard = 0
     while (!inflater.finished() && guard++ < 8192) {
         val n = inflater.inflate(chunk)
-        if (n == 0) break
+        if (n == 0) {
+            if (inflater.needsInput() || inflater.needsDictionary()) break
+            continue
+        }
         out.write(chunk, 0, n)
     }
     inflater.end()
@@ -103,10 +114,18 @@ private fun inflate(src: ByteArray, nowrap: Boolean): String? = runCatching {
  */
 fun parseQrc(text: String): List<QrcLine> {
     if (text.isBlank()) return emptyList()
+    val offsetTag = Regex("""^\[offset:\s*([+-]?\d+)\s*]$""", RegexOption.IGNORE_CASE)
     val lineHead = Regex("""^\[(\d+),(\d+)]""")
     val tag = Regex("""\((\d+),(\d+)\)""")
+    var offsetMs = 0L
+    val rawLines = text.replace("\r\n", "\n").replace('\r', '\n').split('\n')
+    for (raw in rawLines) {
+        val m = offsetTag.find(raw.trim()) ?: continue
+        offsetMs = m.groupValues[1].toLongOrNull() ?: 0L
+        break
+    }
     val lines = ArrayList<QrcLine>()
-    for (raw in text.split('\n')) {
+    for (raw in rawLines) {
         val line = raw.trim()
         if (line.isEmpty() || line.startsWith("[ti:") || line.startsWith("[ar:") ||
             line.startsWith("[al:") || line.startsWith("[by:") || line.startsWith("[offset:")
@@ -129,10 +148,19 @@ fun parseQrc(text: String): List<QrcLine> {
             cursor = m.range.last + 1
         }
 
-        val asRelative = parsed.all { it.second <= dur + 50 }
+        // 仅当词首时间戳显著小于行首 start（相对行首偏移）时才加 base=start，
+        // 避免前几句 start < dur 时把绝对时间戳误判为相对时间戳而重复叠加 start。
+        val firstWs = parsed.firstOrNull()?.second ?: 0L
+        val asRelative = start > 0L &&
+            parsed.all { it.second <= dur + 50 } &&
+            firstWs < start &&
+            (start - firstWs) > 200L
         val base = if (asRelative) start else 0L
+        val adjLineStart = (start - offsetMs).coerceAtLeast(0L)
         var words = parsed.map { (wordText, ws, wd) ->
-            QrcWord(base + ws, base + ws + wd.coerceAtLeast(1L), wordText)
+            val wStart = (base + ws - offsetMs).coerceAtLeast(0L)
+            val wEnd = (base + ws + wd.coerceAtLeast(1L) - offsetMs).coerceAtLeast(wStart + 1L)
+            QrcWord(wStart, wEnd, wordText)
         }
         if (cursor < body.length && words.isNotEmpty()) {
             val tail = body.substring(cursor)
@@ -141,9 +169,15 @@ fun parseQrc(text: String): List<QrcLine> {
                 words = words.dropLast(1) + last.copy(text = last.text + tail)
             }
         }
-        if (words.isEmpty()) continue
-        val end = (start + dur).coerceAtLeast(words.last().endMs)
-        lines += QrcLine(start, end, words)
+        val adjLineEnd = ((start + dur) - offsetMs).coerceAtLeast(
+            words.lastOrNull()?.endMs ?: (adjLineStart + 1L),
+        )
+        if (words.isEmpty()) {
+            val plainBody = tag.replace(body, "").trim()
+            if (plainBody.isEmpty()) continue
+            words = listOf(QrcWord(adjLineStart, adjLineEnd.coerceAtLeast(adjLineStart + 1L), plainBody))
+        }
+        lines += QrcLine(adjLineStart, adjLineEnd, words)
     }
     return lines.sortedBy { it.startMs }
 }

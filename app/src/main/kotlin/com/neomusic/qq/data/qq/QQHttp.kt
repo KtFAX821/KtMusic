@@ -116,8 +116,9 @@ class QQHttp(private val client: OkHttpClient = defaultClient()) {
                 } catch (error: IOException) {
                     IPv4FirstDns.markHostFailed(url.host)
                     IPv4FirstDns.markIpFailed(error.message)
+                    runCatching { client.connectionPool.evictAll() }
                     lastError = QQMusicException.Http(0)
-                    if (attempt < 2) kotlinx.coroutines.delay(if (attempt == 0) 250L else 500L)
+                    if (attempt < 2) kotlinx.coroutines.delay(if (attempt == 0) 250L else 600L)
                 }
             }
             throw lastError ?: QQMusicException.Http(0)
@@ -138,9 +139,11 @@ class QQHttp(private val client: OkHttpClient = defaultClient()) {
         fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
             .dns(IPv4FirstDns())
             .retryOnConnectionFailure(true)
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(20, TimeUnit.SECONDS)
-            .callTimeout(30, TimeUnit.SECONDS)
+            .connectionPool(okhttp3.ConnectionPool(12, 25, TimeUnit.SECONDS))
+            .connectTimeout(6, TimeUnit.SECONDS)
+            .readTimeout(10, TimeUnit.SECONDS)
+            .writeTimeout(8, TimeUnit.SECONDS)
+            .callTimeout(45, TimeUnit.SECONDS)
             .build()
     }
 }

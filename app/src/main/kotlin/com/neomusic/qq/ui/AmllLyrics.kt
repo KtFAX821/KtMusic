@@ -100,14 +100,22 @@ data class AmllLine(
 /** LRC 解析：多时间戳合并、去掉空行、给每行补 endMs。拿不到 QRC 时的退化路径。 */
 fun parseAmllLyrics(raw: String, durationMs: Long): List<AmllLine> {
     if (raw.isBlank()) return emptyList()
+    val offsetTag = Regex("""^\[offset:\s*([+-]?\d+)\s*]$""", RegexOption.IGNORE_CASE)
     val stamp = Regex("""\[(\d{1,2}):(\d{1,2})(?:[.:](\d{1,3}))?]""")
+    val rawLines = raw.split('\n')
+    var offsetMs = 0L
+    for (line in rawLines) {
+        val m = offsetTag.find(line.trim()) ?: continue
+        offsetMs = m.groupValues[1].toLongOrNull() ?: 0L
+        break
+    }
     val out = ArrayList<AmllLine>()
-    for (line in raw.split('\n')) {
+    for (line in rawLines) {
         val times = stamp.findAll(line).map {
             val m = it.groupValues[1].toLongOrNull() ?: 0
             val s = it.groupValues[2].toLongOrNull() ?: 0
             val frac = it.groupValues[3].ifEmpty { "0" }.padEnd(3, '0').take(3).toLongOrNull() ?: 0
-            m * 60_000 + s * 1_000 + frac
+            (m * 60_000 + s * 1_000 + frac - offsetMs).coerceAtLeast(0L)
         }.toList()
         if (times.isEmpty()) continue
         val text = stamp.replace(line, "").trim()

@@ -192,6 +192,7 @@ object ListeningStats {
         appContext = app.applicationContext
         storeFile = File(app.filesDir, "listening_stats.json")
         ListeningStatsBackup.init(app.applicationContext)
+        CloudPlayReporter.init(app.applicationContext)
         ioExecutor.execute {
             val raw = loadRawFromDisk()
             if (!raw.isNullOrBlank()) {
@@ -229,6 +230,7 @@ object ListeningStats {
     ) {
         var shouldFlushNow = false
         var changed = false
+        var songToReportCloud: Song? = null
 
         synchronized(lock) {
             if (!isPlaying || song == null || song.mid.isBlank()) {
@@ -291,6 +293,7 @@ object ListeningStats {
                     sc.plays += 1
                     ac.plays += 1
                     shouldFlushNow = true
+                    songToReportCloud = song
                 }
 
                 dirty = true
@@ -311,6 +314,12 @@ object ListeningStats {
 
         if (changed) {
             bumpRevisionOnMain()
+        }
+        val reportSong = songToReportCloud
+        if (reportSong != null) {
+            runCatching {
+                CloudPlayReporter.reportAsync(reportSong, viewModelRef?.credential)
+            }
         }
     }
 

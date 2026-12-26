@@ -147,12 +147,24 @@ class IPv4FirstDnsTest {
     @Test
     fun `network change clears bad ips while preserving stale cache`() {
         val addr = InetAddress.getByName("198.51.100.9")
-        IPv4FirstDns.sCache["u.y.qq.com"] = listOf(addr)
+        IPv4FirstDns.sCache["stale-test.example.invalid"] = listOf(addr)
         IPv4FirstDns.markIpFailed("198.51.100.9")
         assertTrue(IPv4FirstDns.sBadIps.containsKey("198.51.100.9"))
 
         IPv4FirstDns.onNetworkChanged()
         assertTrue(IPv4FirstDns.sBadIps.isEmpty())
-        assertEquals(listOf(addr), IPv4FirstDns.sCache["u.y.qq.com"])
+        assertEquals(listOf(addr), IPv4FirstDns.sCache["stale-test.example.invalid"])
+    }
+
+    @Test
+    fun `mid-stream failover excludes failed cdn host and picks healthy ipv4 fallback`() {
+        val candidates = FastAudioDataSource.buildCandidateHosts(
+            initialHost = "isure.stream.qqmusic.qq.com",
+            excludeHost = "isure.stream.qqmusic.qq.com",
+        )
+        assertEquals(3, candidates.size)
+        assertFalse(candidates.contains("isure.stream.qqmusic.qq.com"))
+        assertEquals("dl.stream.qqmusic.qq.com", candidates[0])
+        assertEquals("ws.stream.qqmusic.qq.com", candidates[1])
     }
 }
