@@ -1100,6 +1100,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun togglePlayPause() {
+        if (PlaybackResumeStore.handleTogglePlayWhenIdle(this)) return
         if (player.isPlaying) {
             // 先淡出再暂停，避免「啪」一下断掉
             if (fadeEnabled) {

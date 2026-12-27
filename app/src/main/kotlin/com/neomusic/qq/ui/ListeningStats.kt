@@ -178,6 +178,7 @@ object ListeningStats {
                         today = LocalDate.now(),
                         hour = LocalTime.now().hour,
                     )
+                    PlaybackResumeStore.onTick(vm)
                 }
             }
             mainHandler?.postDelayed(this, 1_000L)
@@ -193,6 +194,8 @@ object ListeningStats {
         storeFile = File(app.filesDir, "listening_stats.json")
         ListeningStatsBackup.init(app.applicationContext)
         CloudPlayReporter.init(app.applicationContext)
+        LockScreenGaplessQueue.attach(viewModel)
+        PlaybackResumeStore.attach(viewModel, app)
         ioExecutor.execute {
             val raw = loadRawFromDisk()
             if (!raw.isNullOrBlank()) {

@@ -55,6 +55,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val player = session?.player
+        com.neomusic.qq.ui.PlaybackResumeStore.saveNowSync(player)
         if (player == null || !player.playWhenReady || player.mediaItemCount == 0) {
             stopSelf()
         }
@@ -133,7 +134,20 @@ class PlaybackService : MediaSessionService() {
 
         private fun prepareLockScreenSwitch() {
             com.neomusic.qq.ui.LockScreenGuard.acquireTransitionWakeLock()
-            runCatching { super.setPlayWhenReady(true) }
+        }
+
+        override fun play() {
+            if (com.neomusic.qq.ui.LockScreenGaplessQueue.handleLockScreenPlayCommand(this)) {
+                return
+            }
+            super.play()
+        }
+
+        override fun setPlayWhenReady(playWhenReady: Boolean) {
+            if (playWhenReady && com.neomusic.qq.ui.LockScreenGaplessQueue.handleLockScreenPlayCommand(this)) {
+                return
+            }
+            super.setPlayWhenReady(playWhenReady)
         }
 
         override fun seekToNext() {
