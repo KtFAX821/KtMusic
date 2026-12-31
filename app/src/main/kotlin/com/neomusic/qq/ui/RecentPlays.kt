@@ -64,6 +64,16 @@ object RecentPlays {
         ioExecutor.execute { saveToDisk(snapshot) }
     }
 
+    fun replaceFromCloudSync(list: List<Song>) {
+        val snapshot = ArrayList(list.take(MAX_RECENT))
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            songsState.value = snapshot
+        } else {
+            mainHandler.post { songsState.value = snapshot }
+        }
+        ioExecutor.execute { saveToDisk(snapshot) }
+    }
+
     fun clearAll() {
         songsState.value = emptyList()
         ioExecutor.execute { saveToDisk(emptyList()) }

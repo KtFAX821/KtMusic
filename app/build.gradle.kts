@@ -20,8 +20,8 @@ android {
         applicationId = "cn.ktfax821.ktmusic"
         minSdk = 26
         targetSdk = 35
-        versionCode = 231
-        versionName = "4.4.12"
+        versionCode = 232
+        versionName = "4.4.13"
     }
 
     buildFeatures {

@@ -45,6 +45,7 @@ object CredentialRefresher {
     }
 
     fun onAppResumed(activity: Activity) {
+        if (SessionTokenRefresher.onAppResumed(activity)) return
         val vm = vmRef?.get() ?: return
         if (vm.credential == null) return
         val prefs = activity.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -55,6 +56,10 @@ object CredentialRefresher {
     }
 
     fun requestReactiveRefresh(activity: Activity) {
+        if (SessionTokenRefresher.statusState.value.hasLongLivedToken) {
+            SessionTokenRefresher.requestReactiveRefresh("reactive")
+            return
+        }
         val vm = vmRef?.get() ?: return
         if (vm.credential == null) return
         val now = System.currentTimeMillis()

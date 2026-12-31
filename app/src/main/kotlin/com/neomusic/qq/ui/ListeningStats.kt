@@ -194,6 +194,8 @@ object ListeningStats {
         storeFile = File(app.filesDir, "listening_stats.json")
         ListeningStatsBackup.init(app.applicationContext)
         CloudPlayReporter.init(app.applicationContext)
+        SessionTokenRefresher.attach(viewModel, app)
+        CloudRecentSync.attach(viewModel, app)
         LockScreenGaplessQueue.attach(viewModel)
         PlaybackResumeStore.attach(viewModel, app)
         ioExecutor.execute {

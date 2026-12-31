@@ -6,6 +6,7 @@ import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
+import com.neomusic.qq.data.qq.ArtistRef
 import com.neomusic.qq.data.qq.IPv4FirstDns
 import com.neomusic.qq.data.qq.QQCredential
 import com.neomusic.qq.data.qq.Song
@@ -15,7 +16,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
@@ -50,14 +50,19 @@ data class CloudRecentEntry(
     val lastTimeSec: Long,
 )
 
+data class CloudRecentTrack(
+    val song: Song,
+    val listenCnt: Int,
+    val lastTimeSec: Long,
+)
+
 /**
- * QQ 音乐云端播放记录上报器（实验性 · 冲年度听歌报告）：
- * - 对接 QQ 音乐 PC 私有通道 `music.musicasset.PlayRecentlyWrite.ReportPlayRecentlyInfo`
+ * QQ 音乐云端播放记录上报与读取器：
+ * - 上行：对接 QQ 音乐 PC 私有通道 `music.musicasset.PlayRecentlyWrite.ReportPlayRecentlyInfo`
  *   （网关 `https://u6.y.qq.com/cgi-bin/musicu.fcg`，故障时自动切换 `u.y.qq.com`）。
- * - 仅在单曲真实播放满 15 秒（排除暂停、拖动、快速切歌）时低频上报 1 次，附带持久化的 32 位设备 GUID，
- *   避免刷接口触发风控。
- * - 提供 `fetchCloudRecentPlays()` 对接 `PlayRecentlyRead.GetPlayRecentlyInfo`，
- *   支持在「听歌数据」页一键验证刚刚听的歌是否已写入 QQ 音乐官方云端「最近播放」。
+ *   仅在单曲真实播放满 15 秒时低频上报 1 次，附带持久化 32 位设备 GUID。
+ * - 下行：提供 `fetchCloudRecentTracks()` / `fetchCloudRecentPlays()` 对接
+ *   `PlayRecentlyRead.GetPlayRecentlyInfo`，供「验证云端最近播放」与「云端最近播放增量同步到本地」使用。
  */
 object CloudPlayReporter {
     internal const val DEFAULT_ENDPOINT = "https://u6.y.qq.com/cgi-bin/musicu.fcg"
@@ -219,6 +224,9 @@ object CloudPlayReporter {
             val key = "$WRITE_MODULE.$WRITE_METHOD"
             val sub = root[key]?.jsonObject ?: error("缺少业务节点 $key")
             val subCode = sub["code"]?.jsonPrimitive?.intOrNull ?: -1
+            if (subCode in SessionTokenRefresher.REJECTION_CODES) {
+                SessionTokenRefresher.requestReactiveRefresh("cloud_write_$subCode")
+            }
             if (subCode != 0) error("上报返回 code=$subCode")
             val ret = sub["data"]?.jsonObject?.get("ret")?.jsonPrimitive?.intOrNull ?: -1
             if (ret != 0) error("云端写入拒绝 ret=$ret")
@@ -226,15 +234,16 @@ object CloudPlayReporter {
     }
 
     /**
-     * 拉取 QQ 音乐官方云端「最近播放」前 N 条记录，供用户一键验证上报是否生效。
+     * 拉取 QQ 音乐官方云端「最近播放」完整曲目列表（含歌手、专辑封面、时长、media_mid），
+     * 供增量同步到本地「最近播放」以及云端验证使用。
      */
     @JvmStatic
-    fun fetchCloudRecentPlays(
+    fun fetchCloudRecentTracks(
         cred: QQCredential?,
-        limit: Int = 10,
+        limit: Int = 30,
         endpoint: String = DEFAULT_ENDPOINT,
         client: OkHttpClient = defaultClient,
-    ): Result<List<CloudRecentEntry>> = runCatching {
+    ): Result<List<CloudRecentTrack>> = runCatching {
         if (cred == null || !cred.isValid) error("请先登录 QQ 音乐账号")
         val reqKey = "$READ_MODULE.$READ_METHOD"
         val bodyJson = buildJsonObject {
@@ -270,28 +279,94 @@ object CloudPlayReporter {
             if (outerCode != 0) error("网关返回 code=$outerCode")
             val sub = root[reqKey]?.jsonObject ?: error("缺少业务节点 $reqKey")
             val subCode = sub["code"]?.jsonPrimitive?.intOrNull ?: -1
+            if (subCode in SessionTokenRefresher.REJECTION_CODES) {
+                SessionTokenRefresher.requestReactiveRefresh("cloud_read_$subCode")
+            }
             if (subCode != 0) error("查询返回 code=$subCode")
             val dataObj = sub["data"]?.jsonObject ?: error("缺少 data")
             val innerCode = dataObj["code"]?.jsonPrimitive?.intOrNull
+            if (innerCode != null && innerCode in SessionTokenRefresher.REJECTION_CODES) {
+                SessionTokenRefresher.requestReactiveRefresh("cloud_read_inner_$innerCode")
+            }
             if (innerCode != null && innerCode != 0) error("查询业务错误 code=$innerCode")
             val songList = (dataObj["data"] as? JsonObject)?.get("songList") as? JsonArray
                 ?: dataObj["songList"] as? JsonArray
                 ?: return@runCatching emptyList()
 
-            val out = ArrayList<CloudRecentEntry>(songList.size)
+            val out = ArrayList<CloudRecentTrack>(songList.size)
             for (el in songList) {
                 val item = el as? JsonObject ?: continue
                 val track = item["track"] as? JsonObject ?: continue
                 val id = track["id"]?.jsonPrimitive?.longOrNull ?: 0L
-                val mid = track["mid"]?.jsonPrimitive?.content.orEmpty()
-                val title = track["name"]?.jsonPrimitive?.content.orEmpty()
+                val mid = track["mid"]?.jsonPrimitive?.content.orEmpty().trim()
+                val title = track["name"]?.jsonPrimitive?.content.orEmpty().trim()
+                if (title.isEmpty()) continue
+                val subtitle = track["subtitle"]?.jsonPrimitive?.content.orEmpty().trim()
+                val intervalSec = track["interval"]?.jsonPrimitive?.longOrNull ?: 0L
+                val fileObj = track["file"] as? JsonObject
+                val mediaMid = fileObj?.get("media_mid")?.jsonPrimitive?.content.orEmpty().trim().ifBlank { mid }
+                val albumObj = track["album"] as? JsonObject
+                val albumId = albumObj?.get("id")?.jsonPrimitive?.longOrNull ?: 0L
+                val albumMid = albumObj?.get("mid")?.jsonPrimitive?.content.orEmpty().trim()
+                val albumName = albumObj?.get("name")?.jsonPrimitive?.content.orEmpty().trim()
+                val singerArr = track["singer"] as? JsonArray
+                val artists = ArrayList<ArtistRef>()
+                if (singerArr != null) {
+                    for (sEl in singerArr) {
+                        val sObj = sEl as? JsonObject ?: continue
+                        val sName = sObj["name"]?.jsonPrimitive?.content.orEmpty().trim()
+                        if (sName.isNotEmpty()) {
+                            artists.add(
+                                ArtistRef(
+                                    id = sObj["id"]?.jsonPrimitive?.longOrNull ?: 0L,
+                                    mid = sObj["mid"]?.jsonPrimitive?.content.orEmpty().trim(),
+                                    name = sName,
+                                ),
+                            )
+                        }
+                    }
+                }
                 val cnt = item["listenCnt"]?.jsonPrimitive?.intOrNull ?: 1
                 val lastSec = item["lastTime"]?.jsonPrimitive?.longOrNull ?: 0L
-                if (title.isNotEmpty()) {
-                    out.add(CloudRecentEntry(id, mid, title, cnt, lastSec))
-                }
+                val song = Song(
+                    id = id,
+                    mid = mid,
+                    title = title,
+                    subtitle = subtitle,
+                    artists = artists,
+                    albumId = albumId,
+                    albumMid = albumMid.ifBlank { null },
+                    albumName = albumName,
+                    durationMs = intervalSec * 1_000L,
+                    mediaMid = mediaMid.ifBlank { null },
+                    unavailable = false,
+                )
+                out.add(CloudRecentTrack(song = song, listenCnt = cnt, lastTimeSec = lastSec))
             }
             out
+        }
+    }
+
+    /**
+     * 拉取 QQ 音乐官方云端「最近播放」前 N 条摘要记录，供用户一键验证上报是否生效。
+     */
+    @JvmStatic
+    fun fetchCloudRecentPlays(
+        cred: QQCredential?,
+        limit: Int = 10,
+        endpoint: String = DEFAULT_ENDPOINT,
+        client: OkHttpClient = defaultClient,
+    ): Result<List<CloudRecentEntry>> {
+        return fetchCloudRecentTracks(cred, limit, endpoint, client).map { tracks ->
+            tracks.map { t ->
+                CloudRecentEntry(
+                    songId = t.song.id,
+                    songMid = t.song.mid,
+                    title = t.song.title,
+                    listenCnt = t.listenCnt,
+                    lastTimeSec = t.lastTimeSec,
+                )
+            }
         }
     }
 

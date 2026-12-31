@@ -144,6 +144,8 @@ fun ListeningStatsScreen(
     val scope = rememberCoroutineScope()
     val syncStatus = ListeningStatsBackup.statusState.value
     val cloudStatus = CloudPlayReporter.statusState.value
+    val cloudRecentStatus = CloudRecentSync.statusState.value
+    val sessionRefreshStatus = SessionTokenRefresher.statusState.value
     var cloudVerifying by remember { mutableStateOf(false) }
     var cloudRecentEntries by remember { mutableStateOf<List<CloudRecentEntry>?>(null) }
     var cloudVerifyError by remember { mutableStateOf<String?>(null) }
@@ -518,9 +520,31 @@ fun ListeningStatsScreen(
         item {
             CloudPlaySyncCard(
                 status = cloudStatus,
+                recentPullStatus = cloudRecentStatus,
+                sessionStatus = sessionRefreshStatus,
                 hasCredential = viewModel.credential != null,
                 verifying = cloudVerifying,
                 onToggle = { enabled -> CloudPlayReporter.setEnabled(enabled) },
+                onToggleRecentPull = { enabled -> CloudRecentSync.setEnabled(enabled) },
+                onPullCloudRecentNow = {
+                    val cred = viewModel.credential
+                    if (cred == null) {
+                        Toast.makeText(context, "请先登录 QQ 音乐账号", Toast.LENGTH_SHORT).show()
+                    } else {
+                        CloudRecentSync.syncNowAsync(cred, forceManual = true) { res ->
+                            res.onSuccess { count ->
+                                val msg = if (count > 0) {
+                                    "已同步 $count 首云端新播放到「最近播放」（不计入听歌数据）"
+                                } else {
+                                    "云端最近播放已是最新，暂无新增曲目"
+                                }
+                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                            }.onFailure { err ->
+                                Toast.makeText(context, "同步失败：${err.message ?: "网络异常"}", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                },
                 onVerifyCloud = {
                     if (cloudVerifying) return@CloudPlaySyncCard
                     val cred = viewModel.credential
@@ -1867,9 +1891,13 @@ private fun ImportPreviewDialog(
 @Composable
 private fun CloudPlaySyncCard(
     status: CloudPlaySyncStatus,
+    recentPullStatus: CloudRecentSyncStatus,
+    sessionStatus: SessionRefreshStatus,
     hasCredential: Boolean,
     verifying: Boolean,
     onToggle: (Boolean) -> Unit,
+    onToggleRecentPull: (Boolean) -> Unit,
+    onPullCloudRecentNow: () -> Unit,
     onVerifyCloud: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -1889,7 +1917,7 @@ private fun CloudPlaySyncCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "同步至 QQ 音乐云端（实验性）",
+                        text = "同步至 QQ 音乐云端",
                         fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -1941,25 +1969,126 @@ private fun CloudPlaySyncCard(
                 )
             }
 
+            Spacer(Modifier.height(2.dp))
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "云端「最近播放」同步到本地",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = "发现云端新增曲目时自动写入本地「最近播放」，不累计听歌数据",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        lineHeight = 16.sp,
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Switch(
+                    checked = recentPullStatus.enabled,
+                    onCheckedChange = onToggleRecentPull,
+                )
+            }
+
+            val pullDetailText = when {
+                !recentPullStatus.enabled -> "已暂停自动拉取云端最近播放"
+                !hasCredential -> "登录后将自动同步云端「最近播放」"
+                recentPullStatus.syncing -> "正在检查云端「最近播放」..."
+                recentPullStatus.totalPulledCount > 0 -> buildString {
+                    append("累计同步 ${recentPullStatus.totalPulledCount} 首")
+                    if (!recentPullStatus.lastSongTitle.isNullOrBlank()) {
+                        append(" · 最新：《${recentPullStatus.lastSongTitle}》")
+                    }
+                    if (!recentPullStatus.lastSyncTimeText.isNullOrBlank()) {
+                        append(" (${recentPullStatus.lastSyncTimeText})")
+                    }
+                }
+                !recentPullStatus.lastSyncTimeText.isNullOrBlank() -> "上次检查 ${recentPullStatus.lastSyncTimeText} · 已是最新"
+                else -> "已开启 · 仅同步到「最近播放」，不计入本地听歌统计"
+            }
+            Text(
+                text = pullDetailText,
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+
+            val sessionText = when {
+                !hasCredential -> "长效登录续期：未登录"
+                sessionStatus.sessionExpired -> "长效登录续期：票据已过期，请重新扫码登录"
+                sessionStatus.hasLongLivedToken -> buildString {
+                    append("长效登录续期：已启用（纯 HTTP 自动保活")
+                    if (sessionStatus.refreshCount > 0) {
+                        append(" · 已续期 ${sessionStatus.refreshCount} 次")
+                    }
+                    append("）")
+                }
+                else -> "长效登录续期：重新扫码 / 一键登录后自动启用"
+            }
+            Text(
+                text = sessionText,
+                fontSize = 11.sp,
+                color = if (sessionStatus.sessionExpired) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 FilledTonalButton(
+                    onClick = onPullCloudRecentNow,
+                    enabled = !recentPullStatus.syncing,
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                ) {
+                    if (recentPullStatus.syncing) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(14.dp),
+                            strokeWidth = 2.dp,
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text("同步中...", fontSize = 12.sp, maxLines = 1, softWrap = false)
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.Sync,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text("同步最近播放", fontSize = 12.sp, maxLines = 1, softWrap = false)
+                    }
+                }
+                OutlinedButton(
                     onClick = onVerifyCloud,
                     enabled = !verifying,
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                 ) {
                     if (verifying) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(14.dp),
                             strokeWidth = 2.dp,
                         )
-                        Spacer(Modifier.width(6.dp))
-                        Text("查询中...", fontSize = 12.sp)
+                        Spacer(Modifier.width(5.dp))
+                        Text("查询中...", fontSize = 12.sp, maxLines = 1, softWrap = false)
                     } else {
-                        Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("验证云端最近播放", fontSize = 12.sp)
+                        Icon(
+                            imageVector = Icons.Rounded.Download,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text("验证云端记录", fontSize = 12.sp, maxLines = 1, softWrap = false)
                     }
                 }
             }
